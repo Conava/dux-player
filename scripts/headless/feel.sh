@@ -1,3 +1,4 @@
+# headless-timeout: 900
 # Every motion of the app, timed: track changes, pages, menus, a dialog, queue edits, tabs, the rail, the floating
 # pill, a shelf, presses, then the idle window, a hidden window and speed 0. Each leg records the frame gaps of its
 # motions (worst gap <= GAP_MAX, default 80 ms), a still a third of the way in at a slow speed that must differ from

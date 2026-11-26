@@ -1242,6 +1242,16 @@ fi
 # Icon lookups only cost what they cost on a real desktop with a real theme.
 [ -f "$HOME/.config/qtengine/config.json" ] && cp "$HOME/.config/qtengine/config.json" "$W/config/qtengine/"
 
+# A long scenario sets its own limit with a "# headless-timeout: SECONDS" line.
+line=$(grep -m1 '^# headless-timeout:' "$scenario" || true)
+limit=$(sed 's/^# headless-timeout:[[:space:]]*//; s/[[:space:]]*$//' <<<"$line")
+case $limit in
+'' | *[!0-9]*)
+    [ -n "$line" ] && echo "headless: ignoring '# headless-timeout: $limit' in $scenario, not a number" >&2
+    limit=420
+    ;;
+esac
+
 # The dead proxy keeps lyrics providers and artist lookups off the network (localhost, the fake server, bypasses it). Switching the lyrics setting off instead would drop the menu rows the lyrics scenario checks.
 env -i LANG=C.UTF-8 USER="$USER" HOME="$W/home" PATH="$W/bin:$repo/core/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$W/rt" \
     XDG_CONFIG_HOME="$W/config" XDG_STATE_HOME="$W/state" XDG_CACHE_HOME="$W/cache" XDG_DATA_HOME="$W/data" \
@@ -1249,7 +1259,7 @@ env -i LANG=C.UTF-8 USER="$USER" HOME="$W/home" PATH="$W/bin:$repo/core/bin:/usr
     XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/share}" QT_QPA_PLATFORMTHEME=qtengine DPLAYER_WINRULES=off DPLAYER_CAST=off DPLAYER_BACKEND="${DPLAYER_BACKEND:-}" DPLAYER_QS_CHILD="${DPLAYER_QS_CHILD:-}" \
     DPLAYER_DISABLE_HOT_RELOAD=1 HYPRLAND_NO_SD_NOTIFY=1 HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_CRASHREPORTER=1 \
     W="$W" LIB="$here/lib.sh" SCENARIO="$scenario" SERVER="${SERVER:-}" GAP_MAX="${GAP_MAX:-}" SEEN_MAX="${SEEN_MAX:-}" DELAY="${DELAY:-}" SETTLE="${SETTLE:-}" FEEL_LEGS="${FEEL_LEGS:-}" FEEL_SPEED="${FEEL_SPEED:-}" \
-    timeout -k 30 "${HEADLESS_TIMEOUT:-420}" dbus-run-session -- bash "$here/session.sh"
+    timeout -k 30 "${HEADLESS_TIMEOUT:-$limit}" dbus-run-session -- bash "$here/session.sh"
 status=$?
 
 log="$W/out/ui.log"

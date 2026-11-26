@@ -1,3 +1,4 @@
+# headless-timeout: 600
 # The pages, Home and navigation features end to end with real clicks: the playing tile, shelf titles and arrows, the
 # Library entry and its tabs, the letter index, the page header tint, the album page side by side, Speed dial and
 # Genre chips, the rail menu button and the title-bars-off rail, the header field on a narrow window, the three Pages
