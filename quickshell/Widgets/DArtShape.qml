@@ -12,6 +12,7 @@ Item {
     property string shape: "cookie" // "cookie" | "circle" | "rounded" | "square"
     property real morph: 1
     property real spin: 0
+    readonly property real lobes: 12
     property real radius: Style.cornerRadiusXL
 
     // The 12-fold cosine terms of the cookie's polar radius. The off-centre terms of the Material
@@ -39,7 +40,7 @@ Item {
             const circle = len - 0.5;
             let shape = circle;
             if (root.shape === "cookie") {
-                const a = (Math.atan2(y, x) - root.spin) * 12;
+                const a = (Math.atan2(y, x) - root.spin) * root.lobes;
                 const t = root.cookieTerms;
                 shape = len - (t.x + t.y * Math.cos(a) + t.z * Math.cos(2 * a) + t.w * Math.cos(3 * a));
             } else if (root.shape === "rounded" || root.shape === "square") {
@@ -64,7 +65,7 @@ Item {
         readonly property real morph: root.shape === "circle" ? 0 : Math.max(0, Math.min(1, root.morph))
         readonly property real spinAngle: root.spin
         readonly property real sizePx: root.width
-        readonly property real lobes: 12
+        readonly property real lobes: root.lobes
         readonly property vector4d terms: root.cookieTerms
         readonly property real shapeKind: ["circle", "cookie", "rounded", "square"].indexOf(root.shape)
         readonly property real cornerRadius: root.width > 0 ? root.radius / root.width : 0

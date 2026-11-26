@@ -901,7 +901,6 @@ DFloatingWindow {
                             }
 
                             Behavior on overlayMix {
-                                // a closed host takes its next content's width at once
                                 enabled: Theme.animationsEnabled && sideHost.reveal > 0
                                 PanelMotion {}
                             }
@@ -996,7 +995,7 @@ DFloatingWindow {
                     }
                 }
 
-                // the view takes no pointer until it shows: the second click of the double click that opened it must not reach it
+                // a click that opened the view must not reach it before it shows
                 MouseArea {
                     anchors.fill: viewLoader
                     visible: body.fullWanted && viewLoader.entry === 0 && viewLoader.status !== Loader.Error
