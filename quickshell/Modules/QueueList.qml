@@ -170,7 +170,9 @@ Item {
             return;
         }
         const target = shown.slice(0, to).filter(q => items.some(e => e.qid === q)).length;
-        PlayerService.queueMove(now, Math.min(target, items.length - 1), () => root.sync());
+        // ids throw once this is destroyed; a captured object reads undefined, so the reply does nothing
+        const self = root;
+        PlayerService.queueMove(now, Math.min(target, items.length - 1), () => self.sync?.());
     }
 
     ListModel {

@@ -103,17 +103,20 @@ Column {
             return;
         stage = "checking";
         const ticket = ++probeTicket;
+        // ids throw once this is destroyed; a captured object reads undefined, so the checks below drop the reply
+        const self = root;
+        const field = userField;
         PlayerService.probeServer(kind, url, r => {
-            if (ticket !== probeTicket || !checking)
+            if (ticket !== self.probeTicket || !self.checking)
                 return;
             if (r.error) {
-                probeMessage = Phrases.reason(r.code, r.error);
-                stage = "error";
+                self.probeMessage = Phrases.reason(r.code, r.error);
+                self.stage = "error";
                 return;
             }
-            probedQuick = r.quickConnect;
-            stage = "form";
-            userField.forceActiveFocus();
+            self.probedQuick = r.quickConnect;
+            self.stage = "form";
+            field.forceActiveFocus();
         });
     }
 

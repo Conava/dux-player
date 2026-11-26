@@ -418,13 +418,16 @@ FocusScope {
                 sourceMenu.open(sourceButton);
                 return;
             }
-            const track = sourceMenu.track;
+            // ids throw once this is destroyed; a captured object reads undefined, so the checks below drop the reply
+            const menu = sourceMenu;
+            const anchor = sourceButton;
+            const track = menu.track;
             const show = list => {
-                if (sourceMenu.track !== track)
+                if (menu.track !== track)
                     return;
-                sourceMenu.choices = list;
-                sourceMenu.choicesFor = track;
-                sourceMenu.open(sourceButton);
+                menu.choices = list;
+                menu.choicesFor = track;
+                menu.open(anchor);
             };
             PlayerService.lyricsChoices(show, () => show([]));
         }
@@ -443,12 +446,13 @@ FocusScope {
             if (fetchKey === "")
                 return;
             const key = fetchKey;
+            const menu = sourceMenu;
             PlayerService.lyricsChoices(list => {
                 // an open menu keeps its entries; a reply then only changes their checks and info
-                if (key !== fetchKey || (opened && list.map(c => c.source).join() !== choices.map(c => c.source).join()))
+                if (key !== menu.fetchKey || (menu.opened && list.map(c => c.source).join() !== menu.choices.map(c => c.source).join()))
                     return;
-                choices = list;
-                choicesFor = track;
+                menu.choices = list;
+                menu.choicesFor = menu.track;
             }, null, true);
         }
         readonly property bool auto: !PlayerService.lyricsChosen
@@ -506,12 +510,13 @@ FocusScope {
         function send() {
             if (isNaN(requested))
                 return;
-            const track = sourceMenu.track;
+            const menu = sourceMenu;
+            const track = menu.track;
             const sent = requested;
             // a newer value is still on its way; it clears itself when answered
             PlayerService.setLyricsOffset(sent, () => {
-                if (sourceMenu.track === track && sourceMenu.requested === sent)
-                    sourceMenu.requested = NaN;
+                if (menu.track === track && menu.requested === sent)
+                    menu.requested = NaN;
             });
         }
 

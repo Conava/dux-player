@@ -61,15 +61,17 @@ Item {
             return;
         }
         const asked = ++keepAsked;
+        // ids throw once this is destroyed; a captured object reads undefined, so the checks below drop the reply
+        const self = root;
         DaemonBridge.request("cache.keepState", {
             "tracks": PlayerService.refsOf(keepable)
         }, "", state => {
-            if (asked !== keepAsked)
+            if (asked !== self.keepAsked)
                 return;
-            keepState = state;
+            self.keepState = state;
             done?.();
         }, () => {
-            if (asked === keepAsked)
+            if (asked === self.keepAsked)
                 done?.();
         });
     }

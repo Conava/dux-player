@@ -94,9 +94,13 @@ SettingsPage {
                 anchors.verticalCenter: parent.verticalCenter
                 text: I18n.tr("Sign in", "scrobbling account action")
                 enabled: tokenRow.field.text.trim() !== ""
-                onClicked: PlayerService.scrobbleConnect("listenbrainz", {
-                    "token": tokenRow.field.text.trim()
-                }, () => tokenRow.field.text = "")
+                // ids throw once this is destroyed; a captured object reads undefined, so the reply does nothing
+                onClicked: {
+                    const field = tokenRow.field;
+                    PlayerService.scrobbleConnect("listenbrainz", {
+                        "token": field.text.trim()
+                    }, () => field.text = "");
+                }
             }
         }
     }
@@ -201,10 +205,13 @@ SettingsPage {
                     backgroundColor: root.lastfm.awaitingApproval ? Theme.secondaryContainer : Theme.primary
                     textColor: root.lastfm.awaitingApproval ? Theme.onSecondaryContainer : Theme.onPrimary
                     enabled: !root.keyFields || (keyRow.field.text.trim() !== "" && secretRow.field.text.trim() !== "")
-                    onClicked: PlayerService.scrobbleConnect("lastfm", root.keyFields ? {
-                        "apiKey": keyRow.field.text.trim(),
-                        "apiSecret": secretRow.field.text.trim()
-                    } : {}, () => secretRow.field.text = "")
+                    onClicked: {
+                        const field = secretRow.field;
+                        PlayerService.scrobbleConnect("lastfm", root.keyFields ? {
+                            "apiKey": keyRow.field.text.trim(),
+                            "apiSecret": field.text.trim()
+                        } : {}, () => field.text = "");
+                    }
                 }
             }
         }
