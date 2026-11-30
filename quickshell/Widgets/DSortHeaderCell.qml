@@ -56,7 +56,7 @@ StyledButton {
             rotation: root.active && root.descending ? 180 : 0
 
             Behavior on opacity {
-                enabled: !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+                enabled: !Style.reduceMotion
                 DAnim {
                     duration: Style.expressiveDurations.expressiveFastEffects
                     easing.bezierCurve: Style.expressiveCurves.expressiveFastEffects
@@ -64,7 +64,7 @@ StyledButton {
             }
 
             Behavior on rotation {
-                enabled: !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+                enabled: !Style.reduceMotion
                 DAnim {
                     duration: Style.expressiveDurations.expressiveFastSpatial
                     easing.bezierCurve: Style.expressiveCurves.expressiveFastSpatial

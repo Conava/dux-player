@@ -112,7 +112,7 @@ FocusScope {
 
     DC.SpringMotion {
         id: motion
-        enabled: !Theme.springMotionDisabled
+        enabled: !Theme.motionOff
         reducedMotion: !Theme.animationsEnabled
         stiffness: root.spring.stiffness
         damping: root.spring.damping

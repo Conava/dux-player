@@ -41,6 +41,7 @@ startup||^quickshell/Modules/Router\.qml$|^quickshell/Modules/Settings/PagesSett
 stats||^quickshell/Modules/StatisticsPage\.qml$|^quickshell/Services/StatsService\.qml$|^core/internal/history/
 appearance||^quickshell/(Common/(Scheme\.js|StyleSource\.qml)|Modules/Settings/(AppearanceSettings|GeneralSettings)\.qml)$
 lyrics||^quickshell/Modules/Lyrics[A-Za-z]*\.qml$|^quickshell/Services/LyricsController\.qml$
+pressplay||^quickshell/Modules/NowPlaying[A-Za-z]*\.qml$|^quickshell/Common/(Theme|PlayerMetrics)\.qml$|^quickshell/Widgets/D(Button|IconButton|ActionButton|Fab|ListItem|PressFeedback)\.qml$
 reorder||^quickshell/Modules/Settings/PagesSettings\.qml$|^quickshell/Widgets/D(InstanceRow|ListItem|PressFeedback)\.qml$
 smoke||^core/internal/window/window\.go$|^core/cmd/dplayer/qs\.go$
 '

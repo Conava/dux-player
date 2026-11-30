@@ -89,7 +89,7 @@ DListItem {
     }
 
     Behavior on y {
-        enabled: (root.view?.animateLayout ?? false) && !root.dragging && !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+        enabled: (root.view?.animateLayout ?? false) && !root.dragging && !Style.reduceMotion
         DAnim {
             duration: Style.expressiveDurations.expressiveDefaultSpatial
             easing.bezierCurve: Style.expressiveCurves.expressiveFastSpatial

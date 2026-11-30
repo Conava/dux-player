@@ -24,7 +24,7 @@ Item {
     readonly property real itemGap: Style.spacingXXS
     readonly property int slots: Math.max(1, Math.floor((height + itemGap) / (itemHeight + itemGap)))
     readonly property var entries: layout(model, slots)
-    readonly property bool animates: !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+    readonly property bool animates: !Style.reduceMotion
     // the entry whose letter holds `position`: the last one starting at or before it
     readonly property int currentAt: {
         let found = -1;

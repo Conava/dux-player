@@ -12,7 +12,7 @@ Translate {
     property real progress: 0
 
     function shake() {
-        if (Style.reduceMotion || Style.currentAnimationSpeed === Style.AnimationSpeed.None)
+        if (Style.reduceMotion)
             return;
         run.restart();
     }

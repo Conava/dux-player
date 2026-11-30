@@ -157,7 +157,7 @@ Item {
     property Item focusBack: null
     property int focusBackReason: Qt.OtherFocusReason
 
-    readonly property bool animates: !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+    readonly property bool animates: !Style.reduceMotion
     // the card fades and unrolls within the first cardShare of t; each row fades and rises within rowSpan of it
     readonly property real cardShare: 0.22
     readonly property real rowSpan: 0.4

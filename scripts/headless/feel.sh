@@ -51,27 +51,15 @@ centre() { # NAME: "X Y" of the middle of the item ask rect NAME finds
 named() { # LABEL [N]: "X Y W H" of the Nth item ask namedAll LABEL finds
     ask namedAll "$1" | sed -n "${2:-1}p"
 }
-# calm [WINDOW] [MS]: waits until the window draws nothing for MS ms (300), for at most about 9 s
-calm() {
-    local quiet
-    quiet=$(awk "BEGIN { print ${2:-300} / 1000 }")
-    for _ in $(seq 1 $((9000 / ${2:-300}))); do
-        ui idleStart "${1:-main}"
-        sleep "$quiet"
-        [ "$(ask idleStop)" = 0 ] && return 0
-    done
-    return 1
-}
-
 # gaps NAME: ends the recording once no frame came for 400 ms, writes NAME.frames and checks the worst gap. At speed 0
 # nothing animates: no frames is fine, and a click's own press and release frames (80 ms apart) are no gap to check
 # (CLICKED=1, set by from)
 gaps() {
-    local worst n
-    sleep 0.3
+    local worst n since
     for _ in $(seq 1 60); do
-        [ "$(ask sinceFrame)" -ge 400 ] && break
-        sleep 0.1
+        since=$(ask sinceFrame)
+        [ "$since" -ge 400 ] && break
+        sleep "0.$(printf %03d $((since < 0 ? 400 : (400 - since > 999 ? 999 : 400 - since))))"
     done
     ask timedStop >"$W/out/$1.frames"
     LAYOUTS=$(ask timedLayouts)
@@ -139,10 +127,9 @@ slow() {
     calm "${4:-}"
 }
 # snap NAME DO UNDO [WINDOW] [SETTING]: with reduce motion (or SETTING, e.g. "animationDuration 0"), a shot 150 ms
-# after DO equals the settled one. The compositor's own popup fade is off meanwhile: it isn't the app's motion.
+# after DO equals the settled one.
 snap() {
     local setting=${5:-reduceMotion true}
-    hyprctl eval 'hl.config({ animations = { enabled = false } })' >/dev/null
     ui $setting
     sleep 0.3
     eval "$2"
@@ -165,7 +152,6 @@ snap() {
     eval "$3"
     calm "${4:-}"
     case $setting in reduceMotion*) ui reduceMotion false ;; *) ui animationDuration "$SPEED" ;; esac
-    hyprctl eval 'hl.config({ animations = { enabled = true } })' >/dev/null
     sleep 0.3
 }
 # midway ID DO TYPE PROP TEST: at animation speed 2000, shortly into DO the JSON list v of `ask props TYPE PROP`
@@ -237,7 +223,7 @@ library=$(dp ipc libraries.list | python3 -I -c 'import json, sys; d = json.load
 rpc libraries.scan "{\"library\":\"$library\"}" >/dev/null
 for _ in $(seq 1 60); do
     [ -n "$(ask albumId "Feel 12" | tr -d '\n')" ] && break
-    sleep 0.5
+    sleep 0.2
 done
 # plays on earlier days, so Statistics has bars and rings
 rpc browse.tracks "{\"library\":\"$library\"}" | python3 -I -c '
@@ -267,7 +253,7 @@ fact "setup took $SECONDS s"
 
 hyprctl dispatch 'hl.dsp.window.float({action="set"})' >/dev/null
 hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
-sleep 1
+settle 1
 ui animationDuration "$SPEED"
 look dark bento
 ui nowPlayingPatch '{"paneTabs":true}'
@@ -315,7 +301,7 @@ leg_trackchange() {
     ui act next ""
     ui act next ""
     ui act next ""
-    sleep 0.5
+    settle 0.5 150
     calm
     want="Feel Song $(printf %02d $((at + 4)))"
     check "trackchange ends on the last skip" "$(truth [ "$(status title)" = "$want" ])" "playing '$(status title)', wanted '$want'"
@@ -349,29 +335,29 @@ leg_pages() {
     local page
     for page in "album $album" "artist $artist" "playlist $playlist"; do
         ui open $page
-        sleep 1.5
+        settle 1.5
         ui back
-        sleep 1
+        settle 1
     done
     ui go stats
-    sleep 1.5
+    settle 1.5
     ui back
-    sleep 1
+    settle 1
     timed pages-album open "album $album"
     layouts pages-album 1
     timed pages-back back
     timed pages-forward forward
     layouts pages-forward 1
     ui back
-    sleep 1
+    settle 1
     timed pages-artist open "artist $artist"
     layouts pages-artist 1
     ui back
-    sleep 1
+    settle 1
     timed pages-playlist open "playlist $playlist"
     layouts pages-playlist 1
     ui back
-    sleep 1
+    settle 1
     timed pages-stats go stats
     layouts pages-stats 1
     fact "pages: Statistics shows $(ask countObjects statsBar) bars"
@@ -385,7 +371,7 @@ leg_pages() {
     ui pref statsDays 7
     go collection
     ui act libraryTab albums
-    sleep 1
+    settle 1
     timed pages-tab libraryTab artists
     timed pages-tab-back libraryTab albums
     go home
@@ -393,12 +379,12 @@ leg_pages() {
     snap pages-reduce "ui open album $album" "ui back"
     # a new page settles from slightly smaller, one reached by Back or Forward from slightly larger
     ui open album "$album"
-    sleep 1.5
+    settle 1.5
     midway "pages-open enters smaller" "ui open artist $artist" .sourceComponent scale 'v and min(v) < 0.999'
     midway "pages-back enters larger" "ui back" .sourceComponent scale 'v and max(v) > 1.001'
     midway "pages-forward enters larger" "ui act forward ''" .sourceComponent scale 'v and max(v) > 1.001'
     ui back
-    sleep 1
+    settle 1
     # the heart pops when it turns on, and only unfills when it turns off
     midway "favorite pops" "clicknamed Favorite; park" DIcon scale 'v and max(v) > 1.05'
     clicknamed Favorite
@@ -417,7 +403,7 @@ menuat() {
     sleep 0.5
     ui popupsStart
     pointer r
-    sleep 1.2
+    settle 1.2
     ask popupsStop >"$W/out/$1.samples"
     check "$1 opens at its settled size" "$(python3 -I - "$W/out/$1.samples" <<'P'
 import json, sys
@@ -429,12 +415,12 @@ P
     rows=$(ask menuRows 'opacity*')
     check "$1 rows at rest" "$(python3 -I -c 'import json, sys; r = json.loads(sys.argv[1]); print(int(bool(r) and all(abs(x - 1) < 1e-6 for x in r)))' "$rows")" "row opacities $rows"
     wtype -k Escape
-    sleep 0.5
+    settle 0.5 150
 }
 
 leg_menu() {
     ui open album "$album"
-    sleep 1.5
+    settle 1.5
     local x y
     read -r x y < <(ask trackPoint)
     menuat menu-row "$x" "$y"
@@ -445,7 +431,7 @@ leg_menu() {
     menuat menu-tile "$((x + w / 2))" "$((y + h / 3))"
     expand true
     ui act pane lyrics
-    sleep 1
+    settle 1
     local button
     button=$(ask lyricsMenu | python3 -I -c 'import json, sys; b = json.load(sys.stdin).get("button"); print(*b if b else "")')
     if [ -n "$button" ]; then
@@ -487,14 +473,14 @@ queueat() {
 leg_queue() {
     go home
     ui act pane queue
-    sleep 1.5
+    settle 1.5
     queueat side
     slow queue "ui act queueAdd 1" ":"
     snap queue-reduce "ui act queueAdd 1" ":"
     ui act pane ""
     expand true
     ui act pane queue
-    sleep 1
+    settle 1
     queueat view
     expand false
     still queue
@@ -506,7 +492,7 @@ leg_tabs() {
         look dark $style
         expand true
         ui act pane lyrics
-        sleep 1
+        settle 1
         timed "tabs-$style-queue" pane queue
         timed "tabs-$style-lyrics" pane lyrics
         # closing the pane fades it out in both styles
@@ -515,24 +501,24 @@ leg_tabs() {
         timed "tabs-$style-pane-open" pane lyrics
     done
     look dark bento
-    sleep 0.5
+    settle 0.5 150
     slow tabs "ui act pane queue" "ui act pane lyrics"
     snap tabs-reduce "ui act pane queue" "ui act pane lyrics"
     expand false
     ui element dock bar
-    sleep 1
+    settle 1
     ui act pane lyrics
-    sleep 1
+    settle 1
     timed tabs-side-queue pane queue
     timed tabs-side-lyrics pane lyrics
     ui element dock bar
-    sleep 1
+    settle 1
     go collection
     timed tabs-library libraryTab artists
     timed tabs-library-back libraryTab albums
     slow tabs-library "ui act libraryTab artists" "ui act libraryTab albums"
     ui settings general
-    sleep 2
+    settle 2
     # the search field has the focus when the window opens, and its caret blinking would count as frames
     wtype -k Tab
     calm settings
@@ -559,7 +545,7 @@ leg_tabs() {
     ui pref colorScheme '"seed"'
     ui pref seedColor '"#6750a4"'
     ui settings appearance
-    sleep 1.5
+    settle 1.5
     x=
     for _ in $(seq 1 20); do
         read -r x y < <(ask settingsPoint "#6750a4" 0)
@@ -586,7 +572,7 @@ leg_rail() {
     local style x y
     for style in rail auto; do
         ui navStyle $style
-        sleep 1
+        settle 1
         read -r x y < <(centre railMenu)
         hover "$x" "$y"
         from "rail-$style-labels" main pointer c
@@ -601,10 +587,10 @@ leg_rail() {
     snap rail-reduce "ui act railLabels ''" "ui act railLabels ''"
     # title bars off: the rail carries Search as its FAB and Settings at the bottom
     ui titleBars false
-    sleep 1
+    settle 1
     slow rail-forced "ui act railLabels ''" "ui act railLabels ''"
     ui titleBars true
-    sleep 1
+    settle 1
     ui navStyle auto
     still rail
 }
@@ -620,7 +606,7 @@ leg_floating() {
     snap floating-reduce "ui expand true" "ui expand false"
     still floating
     ui playerLook card
-    sleep 1
+    settle 1
 }
 
 leg_shelf() {
@@ -672,14 +658,14 @@ held() {
 leg_press() {
     local x y w h
     ui open album "$album"
-    sleep 1.5
+    settle 1.5
     read -r x y w h < <(named Play)
     held button "$((x + w / 2))" "$((y + h / 2))" '[ "$(status state)" = playing ]'
     pausenow
     read -r x y < <(ask pagePoint More)
     held icon "$x" "$y" 'ask props .highlightIndex opened | grep -q true'
     wtype -k Escape
-    sleep 0.5
+    settle 0.5 150
     read -r x y < <(ask trackPoint)
     held row "$x" "$y" '[ "$(status title)" = "Feel Song 03" ]'
     pausenow
@@ -688,28 +674,28 @@ leg_press() {
     held tile "$((x + w / 2))" "$((y + h / 3))" 'case $(ask route) in album/*) true ;; *) false ;; esac'
     go home
     ui navStyle railLabels
-    sleep 1
+    settle 1
     read -r x y w h < <(named Albums)
     held rail "$((x + w / 2))" "$((y + h / 2))" '[ "$(ask route)" = albums/ ]'
     ui titleBars false
-    sleep 1
+    settle 1
     # with labels the rail shows the extended FAB; the icon-only one is faded out
     read -r x y < <(centre railSearchLabelled)
     held fab "$x" "$y" '[ "$(ask route)" = search/ ]'
     ui titleBars true
     ui navStyle auto
-    sleep 1
+    settle 1
     ui act prompt Rename
-    sleep 1
+    settle 1
     read -r x y w h < <(named Cancel)
     held dialog "$((x + w / 2))" "$((y + h / 2))" '[ "$(ask props .overlayOpen overlayOpen | grep -c true)" = 0 ]'
     go stats
-    sleep 1
+    settle 1
     local before during after scheme
     for scheme in dark light; do
         look "$scheme" bento
         ui pref statsDays 7
-        sleep 0.5
+        settle 0.5 150
         read -r x y w h < <(named "30 days")
         before=$w
         hover "$((x + w / 2))" "$((y + h / 2))"
@@ -718,32 +704,24 @@ leg_press() {
         read -r _ _ during _ < <(named "30 days")
         cap "held-group-$scheme"
         pointer u
-        sleep 0.6
-        if [ "$SPEED" = 0 ]; then
-            check "press group stays put ($scheme)" "$(truth [ "${during:-0}" -eq "$before" ])" "segment $before px at rest, $during held"
-        else
-            check "press group grows ($scheme)" "$(truth [ "${during:-0}" -gt "$before" ])" "segment $before px at rest, $during held"
-        fi
+        settle 0.6 150
+        check "press group stays put ($scheme)" "$(truth [ "${during:-0}" -eq "$before" ])" "segment $before px at rest, $during held"
         check "press group acts ($scheme)" "$(truth [ "$(ask prefValue statsDays)" = 30 ])" "range $(ask prefValue statsDays)"
         park
     done
     look dark bento
-    # Space held on the focused segment squishes the group the same way, with the pointer away
+    # Space held on the focused segment leaves the group's widths alone, with the pointer away
     read -r x y w h < <(named "30 days")
     before=$w
     wtype -P space
     sleep 0.35
     read -r _ _ during _ < <(named "30 days")
     wtype -p space
-    sleep 0.6
-    if [ "$SPEED" = 0 ]; then
-        check "key press group stays put" "$(truth [ "${during:-0}" -eq "$before" ])" "segment $before px at rest, $during held"
-    else
-        check "key press group grows" "$(truth [ "${during:-0}" -gt "$before" ])" "segment $before px at rest, $during held ($(ask focusName) focused)"
-    fi
+    settle 0.6 150
+    check "key press group stays put" "$(truth [ "${during:-0}" -eq "$before" ])" "segment $before px at rest, $during held ($(ask focusName) focused)"
     ui pref statsDays 7
     ui settings general
-    sleep 2
+    settle 2
     local label="Keep running in the background" on
     on=$(ask toggleOn "$label")
     read -r x y < <(ask settingsPoint "$label" 0)
@@ -760,7 +738,7 @@ leg_idle() {
         still "idle-$page"
     done
     ui open album "$album"
-    sleep 1.5
+    settle 1.5
     still idle-album
     go home
     for style in bento m3e; do
@@ -768,24 +746,24 @@ leg_idle() {
         expand true
         for pane in lyrics queue; do
             ui act pane $pane
-            sleep 1
+            settle 1
             still "idle-$style-$pane"
         done
         expand false
     done
     look dark bento
     ui settings general
-    sleep 2
+    settle 2
     still idle-settings-general settings
     ui settings appearance
-    sleep 1.5
+    settle 1.5
     still idle-settings-appearance settings
     hyprctl dispatch 'hl.dsp.window.close({window="title:Dux Player Settings"})' >/dev/null 2>&1
     ui playerLook floating
-    sleep 1
+    settle 1
     still idle-floating
     ui playerLook card
-    sleep 1
+    settle 1
 }
 
 # with the window on a hidden workspace and playback running, the skips meanwhile show at once on return
@@ -798,13 +776,13 @@ leg_hidden() {
     sleep 1
     ws=$(hyprctl -j clients | python3 -I -c 'import json, sys; print(next(c for c in json.load(sys.stdin) if c["title"] == "Dux Player")["workspace"]["id"])')
     hyprctl dispatch 'hl.dsp.window.move({workspace="special:away"})' >/dev/null
-    sleep 0.5
+    settle 0.5 150
     n=$(idleframes 1000)
     fact "hidden: $n frames in 1 s while playing on a hidden workspace"
     ui act next ""
-    sleep 1
+    settle 1
     ui act next ""
-    sleep 2
+    settle 2
     want=$(status title)
     hyprctl dispatch "hl.dsp.window.move({workspace=$ws, window=\"title:^(Dux Player)\$\"})" >/dev/null
     sleep 0.15
@@ -827,7 +805,7 @@ leg_speed() {
     go home
     snap speed-pages "ui open album $album" "ui back" main "animationDuration 0"
     ui open album "$album"
-    sleep 1.5
+    settle 1.5
     local x y
     read -r x y < <(ask trackPoint)
     hover "$x" "$y"

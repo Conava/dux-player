@@ -29,7 +29,7 @@ DArtShape {
 
     DC.SpringMotion {
         id: morphMotion
-        enabled: !Theme.springMotionDisabled
+        enabled: !Theme.motionOff
         stiffness: root.morphSpring.stiffness
         damping: root.morphSpring.damping
         Component.onCompleted: snapTo(root.playing ? 1 : 0)

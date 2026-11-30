@@ -18,7 +18,7 @@ Item {
 
     // wide rows shrink by at most spacingS per side, so a full-width row doesn't inset by tens of pixels
     readonly property real pressedScale: Math.max(0.96, 1 - 2 * Style.spacingS / Math.max(1, control?.width ?? 1))
-    readonly property bool animates: !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+    readonly property bool animates: !Style.reduceMotion
     // superseded() last, so it only runs while the control is down
     readonly property bool down: (control?.enabled ?? false) && (control?.down ?? false) && !superseded()
     readonly property bool held: animates && !cancelled && down

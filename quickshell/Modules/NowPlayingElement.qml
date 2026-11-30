@@ -39,11 +39,9 @@ Loader {
     // the transport fills its row, the play button wider (Bento)
     property bool fill: false
     property real weight: 1
-    // the spring-animated weight of a filling transport button
-    property real liveWeight: weight
     // previous / play / next outside a filled row, at their own width
     readonly property bool ownWidth: ["previous", "playPause", "next"].indexOf(elementId) >= 0 && !fills && !grouped
-    readonly property Springy springy: item as Springy
+    readonly property TransportButton transport: item as TransportButton
 
     readonly property var track: PlayerService.current
     readonly property bool transportId: ["shuffle", "previous", "playPause", "next", "repeat"].indexOf(elementId) >= 0
@@ -85,8 +83,8 @@ Loader {
     readonly property bool fills: fill && (sourceComponent === button || sourceComponent === playPause)
     readonly property bool fillsWidth: elementId === "seekbar" || elementId === "lyricLine" || fills || elementId === "spacer" && options.size === "fill"
     // a sliding transport button asks its row for its width, since a Loader overwrites the item's own
-    readonly property real preferredWidth: elementId === "lyricLine" ? PlayerMetrics.barInfoWidths[options.width ?? "m"] : fills ? Theme.minimumTouchTargetSize * liveWeight : ownWidth && springy ? springy.baseWidth : -1
-    readonly property real minimumWidth: elementId === "seekbar" ? PlayerMetrics.barSeekMinWidth : elementId === "lyricLine" ? 0 : fills ? Math.max(Theme.iconSizeMedium + Theme.spacingXS * 2, springy?.contentMinWidth ?? 0) : -1
+    readonly property real preferredWidth: elementId === "lyricLine" ? PlayerMetrics.barInfoWidths[options.width ?? "m"] : fills ? Theme.minimumTouchTargetSize * weight : ownWidth && transport ? transport.baseWidth : -1
+    readonly property real minimumWidth: elementId === "seekbar" ? PlayerMetrics.barSeekMinWidth : elementId === "lyricLine" ? 0 : fills ? Math.max(Theme.iconSizeMedium + Theme.spacingXS * 2, transport?.contentMinWidth ?? 0) : -1
     // the zone decides (NowPlayingZone.shows): a cast target only while casting, an album only when there is one
     property bool shown: true
     // the row's width, for the device chip's share of it
@@ -136,13 +134,8 @@ Loader {
         return button;
     }
 
-    // the shell's transport press: the pressed button widens a little on a spring
-    component Springy: DIconButton {
-        id: springy
-        // a key held down doesn't squish: only a pointer press does
-        property bool keyHeld: false
-        readonly property bool squished: pressed && !keyHeld
-        readonly property real targetWeight: root.weight * (squished ? PlayerMetrics.mediaTransportPressScale : 1)
+    component TransportButton: DIconButton {
+        id: transport
         // a play button with its label sets these: the content's width, which the button never goes below
         property real contentWidth: iconSize
         property bool labelled: false
@@ -150,39 +143,12 @@ Loader {
         readonly property real baseWidth: Math.max(contentMinWidth, root.grouped ? root.groupWidth : root.look === "transport" && !root.fills ? Math.round(buttonSize * root.weight) : iconSize + horizontalInset * 2)
         // Bento's buttons outside a filled row: round, play wider
         width: baseWidth
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                keyHeld = true;
-        }
-        Keys.onReleased: event => {
-            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                keyHeld = false;
-        }
-        onActiveFocusChanged: if (!activeFocus)
-            keyHeld = false
         // Qt takes a quick second click as a double-click and sends no clicked for it; skipping fast needs both
         onDoubleClicked: click()
-        topLeftRadius: root.corner(springy, root.groupStart)
-        bottomLeftRadius: root.corner(springy, root.groupStart)
-        topRightRadius: root.corner(springy, root.groupEnd)
-        bottomRightRadius: root.corner(springy, root.groupEnd)
-        onTargetWeightChanged: spring.retarget(targetWeight)
-
-        Binding {
-            target: root
-            property: "liveWeight"
-            value: spring.value
-            when: root.fills
-        }
-
-        DC.SpringMotion {
-            id: spring
-            readonly property var preset: Theme.springPreset("fast", Theme.expressiveDurations.expressiveFastSpatial)
-            enabled: root.fills && springy.visible && !Theme.springMotionDisabled
-            stiffness: preset.stiffness
-            damping: preset.damping
-            Component.onCompleted: snapTo(springy.targetWeight)
-        }
+        topLeftRadius: root.corner(transport, root.groupStart)
+        bottomLeftRadius: root.corner(transport, root.groupStart)
+        topRightRadius: root.corner(transport, root.groupEnd)
+        bottomRightRadius: root.corner(transport, root.groupEnd)
     }
 
     // both play button labels stay laid out and trade opacity, so the width never changes
@@ -584,8 +550,9 @@ Loader {
                 radius: Theme.fullRadius(width, height)
                 iconName: PlayerService.muted || PlayerService.volume === 0 ? "volume_off" : PlayerService.volume < 0.5 ? "volume_down" : "volume_up"
                 iconColor: PlayerService.muted ? ArtColors.textVariant : ArtColors.text
-                tooltipText: I18n.tr("Volume", "audio volume: settings section, slider") + ": " + Math.round(PlayerService.volume * 100) + "%"
-                Accessible.name: tooltipText
+                readonly property string volumeName: I18n.tr("Volume", "audio volume: settings section, slider") + ": " + Math.round(PlayerService.volume * 100) + "%"
+                tooltipText: panel.visible ? "" : volumeName
+                Accessible.name: volumeName
                 onClicked: panel.show()
 
                 MouseArea {
@@ -732,7 +699,7 @@ Loader {
 
     Component {
         id: playPause
-        Springy {
+        TransportButton {
             id: playButton
             objectName: "playPause"
             readonly property bool bento: root.look === "transport"
@@ -837,7 +804,7 @@ Loader {
 
     Component {
         id: button
-        Springy {
+        TransportButton {
             id: elementButton
             readonly property string id_: root.elementId
             readonly property bool bento: root.look === "transport"

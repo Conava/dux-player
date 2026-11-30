@@ -12,7 +12,7 @@ QtObject {
         property bool active: true
         // a list's rows keep a bound x (mirrored insets) that an x animation would drop; a grid sets "x,y"
         property string axes: "y"
-        enabled: active && !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+        enabled: active && !Style.reduceMotion
 
         NumberAnimation {
             properties: displaced.axes
@@ -34,7 +34,7 @@ QtObject {
         property bool active: true
         // how far a new row rises into place
         property real rise: Style.spacingM
-        enabled: active && !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+        enabled: active && !Style.reduceMotion
 
         NumberAnimation {
             property: "opacity"
@@ -56,7 +56,7 @@ QtObject {
     // fades and slides toward the end edge, the left one in RTL
     component Remove: Transition {
         property bool active: true
-        enabled: active && !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+        enabled: active && !Style.reduceMotion
 
         NumberAnimation {
             property: "opacity"
