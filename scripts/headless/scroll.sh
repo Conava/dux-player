@@ -17,8 +17,8 @@ below() {
     if awk "BEGIN { exit !($2 + 20 < $3) }"; then fact "ok   $1: $2 under $3"; else fail "$1: wanted $2 well under $3"; fi
 }
 offset() { ask offset | tr -d '\n'; }
-alt() { wtype -M alt -k "$1" -m alt; sleep 1; }
-wheel() { pointer w "$1"; sleep 1; }
+alt() { wtype -M alt -k "$1" -m alt; settle 1 150; }
+wheel() { pointer w "$1"; settle 1 150; }
 silence() { ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 1 -metadata title="$1" -metadata artist="$2" -metadata album="$3" -metadata track="$4" "$5"; }
 
 for i in $(seq -w 1 40); do
@@ -40,7 +40,7 @@ rpc libraries.scan "{\"library\":\"$library\"}" >/dev/null
 scanned=0
 for _ in $(seq 1 60); do
     [ -n "$(ask albumId "Long Album 2" | tr -d '\n')" ] && [ -n "$(ask albumId "Album 40" | tr -d '\n')" ] && scanned=1 && break
-    sleep 0.5
+    sleep 0.2
 done
 if [ "$scanned" = 0 ]; then
     echo "FAIL the scan did not finish in 30 s" | tee -a "$W/out/facts.txt"
@@ -71,7 +71,7 @@ near "home, new visit starts at the top" "$(offset)" 0
 long=$(ask albumId "Long Album" | tr -d '\n')
 other=$(ask albumId "Long Album 2" | tr -d '\n')
 ui open album "$long"
-sleep 2
+settle 2
 wheel 6
 l=$(offset)
 below "album tracks scrolled" 0 "$l"
@@ -80,10 +80,10 @@ alt Left
 near "album tracks, back" "$(offset)" "$l"
 shot album
 ui open album "$other"
-sleep 1.5
+settle 1.5
 near "another album starts at the top" "$(offset)" 0
 ui open album "$long"
-sleep 1.5
+settle 1.5
 near "the album again, new visit starts at the top" "$(offset)" 0
 
 
@@ -110,10 +110,10 @@ near "forward" "$(offset)" "$t"
 # the shrinking header would put an offset still held right back on t
 wheel -2
 ui pageOptions tracks '{"shuffleButton":false}'
-sleep 1
+settle 1
 below "a scrolled view keeps its place" "$(offset)" "$t"
 ui pageOptions tracks '{"shuffleButton":true}'
-sleep 1
+settle 1
 
 alt Left
 go artists
@@ -122,16 +122,16 @@ alt Left
 near "same view, back" "$(offset)" "$a"
 
 ui entry 0
-sleep 1
+settle 1
 go tracks
 near "after a nav entry" "$(offset)" 0
 
 # one notch from a restored offset lands on the top bound without a stop between the bounds: the held offset has to go
 header() {
     ui pageOptions tracks '{"shuffleButton":false}'
-    sleep 1
+    settle 1
     ui pageOptions tracks '{"shuffleButton":true}'
-    sleep 1
+    settle 1
 }
 wheel 1
 n=$(offset)
@@ -156,7 +156,7 @@ sleep 0.1
 pointer m 2511 20
 sleep 0.2
 pointer u
-sleep 1
+settle 1
 near "scrollbar to the top" "$(offset)" 0
 header
 near "scrollbar to the top stays" "$(offset)" 0
@@ -172,21 +172,21 @@ go libraries
 alt Left
 near "before the filter" "$(offset)" "$f"
 ui focusSearch
-sleep 1
+settle 1
 wtype "Album 01"
-sleep 1
+settle 1
 wtype -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace
-sleep 1
+settle 1
 below "a filter drops the held offset" "$(offset)" "$f"
 wtype -k Escape
 sleep 0.3
 wtype -k Escape
-sleep 0.5
+settle 0.5 150
 
 # search scrolls a plain Flickable, as home does
 go search
 wtype "Song"
-sleep 2
+settle 2
 wheel 3
 s=$(offset)
 below "search scrolled" 0 "$s"
@@ -202,18 +202,18 @@ end=$(offset)
 below "albums at the end" "$a" "$end"
 go libraries
 ui pageOptions albums '{"rules":{"match":"all","list":[{"field":"title","op":"startsWith","value":"Album 1"}]}}'
-sleep 1
+settle 1
 alt Left
 below "clamped to a shorter list" "$(offset)" "$end"
 shot clamped
 # rows that come after the user has left: the offset still waiting for them is what back restores
 go libraries
 ui pageOptions albums '{"rules":{"match":"all","list":[]}}'
-sleep 1
+settle 1
 alt Left
 near "left before the rows came" "$(offset)" "$end"
 ui pageOptions albums '{"rules":{"match":"all","list":[]},"layout":"grid","tileSize":"l"}'
-sleep 1
+settle 1
 
 wheel 5
 g=$(offset)

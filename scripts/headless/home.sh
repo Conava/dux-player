@@ -16,7 +16,7 @@ silence() { ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 1 -me
 shelf() { ask shelves | grep "^$1 " | head -1; }
 resize() {
     hyprctl dispatch "hl.dsp.window.resize({x=$1,y=$2})" >/dev/null
-    sleep 2
+    settle 2
 }
 
 ui headerSearch field
@@ -34,7 +34,7 @@ rpc libraries.scan "{\"library\":\"$library\"}" >/dev/null
 scanned=0
 for _ in $(seq 1 60); do
     [ -n "$(ask albumId "Album 40" | tr -d '\n')" ] && scanned=1 && break
-    sleep 0.5
+    sleep 0.2
 done
 [ "$scanned" = 0 ] && fail "the scan did not finish in 30 s"
 sleep 3
@@ -50,15 +50,15 @@ expect "compact: home still hides its search field" "$(shelf search | cut -d' ' 
 expect "compact: random albums kept its order" "$(shelf randomAlbums)" "$random"
 shot compact
 ui headerSearch button
-sleep 1
+settle 1
 expect "header search as button: home shows its search field" "$(shelf search | cut -d' ' -f2)" shown
 expect "header search as button: random albums kept its order" "$(shelf randomAlbums)" "$random"
 ui headerSearch field
-sleep 1
+settle 1
 resize 1600 1000
 expect "wide again: random albums kept its order" "$(shelf randomAlbums)" "$random"
 ui pageOptions tracks '{"lines":["format"]}'
-sleep 1
+settle 1
 expect "another page's options: random albums kept its order" "$(shelf randomAlbums)" "$random"
 
 # a reload that keeps the album count (one removed, one added) still shows the new album
@@ -69,7 +69,7 @@ silence "Song 99" "Artist 99" "Album 99" "$W/music/Artist 99/Album 99/1.flac"
 rpc libraries.scan "{\"library\":\"$library\"}" >/dev/null
 for _ in $(seq 1 60); do
     [ -n "$(ask albumId "Album 99" | tr -d '\n')" ] && break
-    sleep 0.5
+    sleep 0.2
 done
 sleep 3
 new=$(ask albumId "Album 99" | tr -d '\n')
@@ -79,16 +79,16 @@ case "$(shelf randomAlbums)" in *"$gone"*) fail "random albums still has the rem
 
 # a shelf arrow lands at once with reduce motion on, and glides with it off
 ui surface home '{"zones":{"shelves":[{"id":"recentlyAdded","type":"recentlyAdded","hidden":false,"placement":"auto","options":{"layout":"carousel","size":"s"}}]}}'
-sleep 1.5
+settle 1.5
 go home
 for rm in false true; do
     ui reduceMotion $rm
-    sleep 0.5
+    settle 0.5 150
     for _ in 1 2 3 4 5 6 7 8; do
         read -r _ _ _ _ prev <<<"$(ask rect shelfPrev)"
         [ "$prev" = true ] || break
         clickrect shelfPrev
-        sleep 1
+        settle 1
     done
     clickrect shelfNext
     sleep 0.1

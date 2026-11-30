@@ -16,7 +16,7 @@ idle() { cmp -s "$W/out/art-idle.png" "$1" && echo idle || echo shown; }
 status() { rpc player.status '{}' | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["result"][sys.argv[1]])' "$1"; }
 key() {
     wtype "$@"
-    sleep 0.4
+    settle 0.4 120
 }
 # The rows of a menu opened at 900,400; a row looks different from its first shot once the keyboard is on it.
 rows="415 455 495 535 592 632 672"
@@ -36,7 +36,7 @@ lit() {
 menu_keys() {
     local n=0 y
     rclick 900 400
-    sleep 1
+    settle 1
     for y in $rows; do
         n=$((n + 1))
         row_shot "$y" "$W/out/row-$n.png"
@@ -58,9 +58,9 @@ sleep 1
 grim -g "$art" "$W/out/art-idle.png"
 
 click 300 205
-sleep 1
+settle 1
 click 1400 1000
-sleep 1.5
+settle 1.5
 grim -g "$art" "$W/out/art-after.png"
 expect "tile after its menu" "$(idle "$W/out/art-after.png")" idle
 
@@ -71,7 +71,7 @@ go albums
 shown=0
 for i in $(seq 1 14); do
     wtype -k Tab
-    sleep 0.5
+    settle 0.5 150
     grim -g "$art" "$W/out/art-tab.png"
     [ "$(idle "$W/out/art-tab.png")" = shown ] && shown=$((shown + 1))
 done
@@ -82,13 +82,13 @@ go tracks
 go albums
 for i in $(seq 1 14); do
     wtype -k Tab
-    sleep 0.5
+    settle 0.5 150
     grim -g "$art" "$W/out/art-tab.png"
     [ "$(idle "$W/out/art-tab.png")" = shown ] && break
 done
 for i in 1 2 3 4; do
     wtype -k Tab
-    sleep 0.5
+    settle 0.5 150
     grim -g "$art" "$W/out/art-tab.png"
     [ "$(idle "$W/out/art-tab.png")" = idle ] && break
 done
@@ -96,7 +96,7 @@ expect "Tab leaves the first tile" "$(idle "$W/out/art-tab.png")" idle
 back=""
 for i in 1 2 3 4; do
     wtype -M shift -k Tab -m shift
-    sleep 0.5
+    settle 0.5 150
     grim -g "$art" "$W/out/art-tab.png"
     back="$back $(idle "$W/out/art-tab.png")"
     [ "$i" = 1 ] && shot tile-shifttab
@@ -125,7 +125,7 @@ shot tip-open-early
 sleep 1
 shot tip-open
 key -k Escape
-sleep 0.5
+settle 0.5 150
 shot tip-closed
 pointer m 1400 1000
 sleep 0.5
@@ -143,7 +143,7 @@ for i in 1 2 3 4 5; do
     grim -g "$under" "$W/out/under-menu.png"
     cmp -s "$W/out/under.png" "$W/out/under-menu.png" && expect "moved right click $i opens the menu" closed open
     click 1400 1000
-    sleep 0.5
+    settle 0.5 150
     pointer m 900 397
     sleep 0.3
 done
@@ -161,17 +161,17 @@ for step in Down:1 Down:2 Up:1 Tab:2 End:7 Home:1 Up:7 Down:1; do
     expect "menu row after ${step%:*}" "$got" "${step#*:}"
 done
 key -k Escape
-sleep 1
+settle 1
 grim -g "$under" "$W/out/under-menu.png"
 cmp -s "$W/out/under.png" "$W/out/under-menu.png" && closed=yes || closed=no
 expect "Escape closes the menu" "$closed" yes
 rclick 900 400
-sleep 1
+settle 1
 key -k Down
 key -k Return
 expect "queue after Return on Play next" "$(status length)" 1
 rclick 900 400
-sleep 1
+settle 1
 key -k Down
 key -k Down
 key -k space
@@ -190,7 +190,7 @@ for i in $(seq 1 14); do
     cmp -s "$W/out/first-idle.png" "$W/out/first.png" || break
 done
 key -k Menu
-sleep 0.6
+settle 0.6 150
 key -k Down
 key -k Return
 expect "queue after the Menu key on a row" "$(status length)" 1
@@ -209,10 +209,10 @@ done
 tile="130,160 240x270"
 grim -g "$tile" "$W/out/tile-focus.png"
 key -k Menu
-sleep 0.6
+settle 0.6 150
 shot tile-menu
 key -k Escape
-sleep 0.6
+settle 0.6 150
 grim -g "$tile" "$W/out/tile-after.png"
 cmp -s "$W/out/tile-focus.png" "$W/out/tile-after.png" && same=yes || same=no
 expect "tile looks the same after its menu" "$same" yes
@@ -224,10 +224,10 @@ dp play "$W/music" >/dev/null 2>&1
 sleep 2
 expand true
 click 2509 111
-sleep 1
+settle 1
 shot full-menu
 key -k Escape
-sleep 0.5
+settle 0.5 150
 expect "full view after Escape in its menu" "$(qs ipc -p "$W/tree" call headless viewOpen)" true
 expand false
 rpc queue.clear '{}' >/dev/null
@@ -248,7 +248,7 @@ hyprctl eval 'hl.dispatch(hl.dsp.window.fullscreen({mode="fullscreen"}))' >/dev/
 sleep 2.5
 from=$(logmark "$L")
 rclick 150 230
-sleep 1
+settle 1
 shot fullscreen-menu
 expect "popup in fullscreen" "$(logsince "$L" "$from" | grep -o 'xdg_popup#[0-9]*\.configure([0-9-]*, [0-9-]*' | tail -1 | sed 's/.*(//')" "0, 0"
 kill "$bar"

@@ -36,13 +36,13 @@ shot view-first
 playlist=$(rpc localPlaylists.create '{"name":"First list"}' | python3 -I -c 'import json, sys; print(":" + json.load(sys.stdin)["result"]["id"])')
 sleep 1
 ui pinFirst playlist "$playlist"
-sleep 2
+settle 2
 restart
 expect "a pinned playlist first at start" "$(route)" "playlist/$playlist"
 shot playlist-first
 
 ui unpinFirst
-sleep 1
+settle 1
 expect "the first entry removed before navigating" "$(route)" "view/$view"
 shot removed-first
 

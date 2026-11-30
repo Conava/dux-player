@@ -30,12 +30,12 @@ rpc libraries.scan "{\"library\":\"$library\"}" >/dev/null
 last=$(python3 -I -c 'print(chr(65 + (999 * 7) % 26) + "lbum 0999")')
 for _ in $(seq 1 240); do
     [ -n "$(ask albumId "$last" | tr -d '\n')" ] && break
-    sleep 0.5
+    sleep 0.2
 done
 [ -n "$(ask albumId "$last" | tr -d '\n')" ] || fail "the scan did not finish in 120 s"
 
 ui navStyle rail
-sleep 1.5
+settle 1.5
 pointer m 1278 720
 sleep 0.2
 pointer m 1280 720

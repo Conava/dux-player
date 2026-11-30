@@ -28,33 +28,33 @@ print(*c["at"], *c["size"])' "$S")
 
 hyprctl dispatch 'hl.dsp.window.float({action="set"})' >/dev/null
 hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
-sleep 1
+settle 1
 look dark m3e
 ui pref colorScheme '"seed"'
 ui pref seedColor '"#6750a4"'
 ui pref paletteStyle '"tonalSpot"'
-sleep 1
+settle 1
 first=$(palette)
 ui pref paletteStyle '"vibrant"'
-sleep 1
+settle 1
 differs "vibrant changes the theme" "$first" "$(palette)"
 ui pref paletteStyle '"tonalSpot"'
-sleep 1
+settle 1
 expect "tonal spot brings the first colors back" "$(palette)" "$first"
 ui pref paletteStyle '"monochrome"'
-sleep 1
+settle 1
 mono=$(primary)
 case $mono in
 "#"[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) [ "${mono:1:2}" = "${mono:3:2}" ] && [ "${mono:3:2}" = "${mono:5:2}" ] && fact "ok   monochrome primary is grey: $mono" || fail "monochrome primary has color: $mono" ;;
 *) fail "monochrome primary unreadable: '$mono'" ;;
 esac
 ui pref paletteStyle '"tonalSpot"'
-sleep 1
+settle 1
 expect "tonal spot again" "$(palette)" "$first"
 
 # Base color: a click on a swatch that isn't the picked one
 ui settings appearance
-sleep 2
+settle 2
 settings_shot appearance-dark
 mapfile -t sw < <(ask swatches)
 fact "swatches: ${#sw[@]}"
@@ -68,7 +68,7 @@ before=$(ask prefValue seedColor)
 if [ -n "$pick" ]; then
     read -r sx sy sww shh <<<"$pick"
     wclick "$((sx + sww / 2))" "$((sy + shh / 2))" "$S"
-    sleep 1
+    settle 1
     differs "a swatch click sets the seed color" "$before" "$(ask prefValue seedColor)"
     settings_shot appearance-swatch
 else
@@ -76,7 +76,7 @@ else
 fi
 look light m3e
 ui settings appearance
-sleep 2
+settle 2
 settings_shot appearance-light
 
 # every palette style in both schemes: the swatches and style cards are read from the stills
@@ -84,33 +84,33 @@ for scheme in dark light; do
     look "$scheme" m3e
     for style in tonalSpot vibrant expressive neutral monochrome; do
         ui pref paletteStyle "\"$style\""
-        sleep 1
+        settle 1
         ui settings appearance
-        sleep 1.5
+        settle 1.5
         settings_shot "style-$scheme-$style"
     done
 done
 ui pref paletteStyle '"tonalSpot"'
 look dark m3e
 ui settings appearance
-sleep 2
+settle 2
 # a swatch reached by Shift+Tab shows its focus ring: the still differs from the same page with the keyboard elsewhere
 settings_shot swatch-nofocus
 # the Hex color field follows the swatches: Shift+Tab from it lands on the last swatch
 wclick 464 378 "$S"
 sleep 0.3
 wtype -M shift -k Tab -m shift
-sleep 0.4
+settle 0.4 150
 settings_shot swatch-tab
 
 # General: the fixed keys, found by the settings search
 ui settings general
-sleep 2
+settle 2
 settings_shot general
 ui settingsFocusSearch
-sleep 0.5
+settle 0.5 150
 wtype pause
-sleep 2
+settle 2
 results=$(ask settingsResults)
 fact "search for pause: $(echo "$results" | tr '\n' ';')"
 expect "search for pause finds one row on General" "$(echo "$results" | grep -c '^general ')" 1
@@ -118,7 +118,7 @@ expect "search for pause finds one row on General" "$(echo "$results" | grep -c 
 idx=$(echo "$results" | grep -n "^general " | head -1 | cut -d: -f1)
 for _ in $(seq 2 "${idx:-1}"); do wtype -k Down; done
 wtype -k Return
-sleep 2.5
+settle 2.5
 settings_shot general-search
 
 ui pref paletteStyle '"tonalSpot"'

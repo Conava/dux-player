@@ -7,9 +7,9 @@ fail() {
     failed=1
 }
 hyprctl dispatch 'hl.dsp.window.float({action="set"})' >/dev/null
-sleep 1
+settle 1
 ui settings pages
-sleep 2.5
+settle 2.5
 S="Dux Player Settings"
 read -r wx wy < <(winat "$S")
 # the handles of the first three rows sit 1111 px from the left of the output; rows are 58 px apart
@@ -30,7 +30,7 @@ done
 sleep 0.5
 grim -g "1080,890 600x180" "$W/out/reorder-held.png"
 pointer u
-sleep 1
+settle 1
 grim -g "1080,890 600x180" "$W/out/reorder-dropped.png"
 after=$(ask navEntries)
 fact "before: $before"
@@ -45,7 +45,7 @@ bright=$(magick "$W/out/reorder-held.png" -crop 12x40+0+50 +repage -colorspace g
 
 # the Bottom bar's zone editor: Cover's handle dropped between Title and Artists
 ui settings nowplaying/bar
-sleep 3
+settle 3
 zone() { ask zoneOrder bar left; }
 zbefore=$(zone)
 zx=1112
@@ -64,7 +64,7 @@ done
 sleep 0.5
 grim -g "1080,755 600x200" "$W/out/zone-held.png"
 pointer u
-sleep 1
+settle 1
 grim -g "1080,755 600x200" "$W/out/zone-dropped.png"
 fact "zone before: $zbefore"
 fact "zone after:  $(zone)"

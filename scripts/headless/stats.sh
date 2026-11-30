@@ -15,7 +15,7 @@ plays() { rpc history.stats "{\"days\":$1}" | python3 -I -c 'import json, sys; p
 shown() { ask objectText statsPlays | tr -dc '0-9'; }
 resize() {
     hyprctl dispatch "hl.dsp.window.resize({x=$1,y=$2})" >/dev/null
-    sleep 1.5
+    settle 1.5
 }
 
 # a track longer than twice the 30 s a play needs to count, heard past half
@@ -27,7 +27,7 @@ library=$(dp ipc libraries.list | python3 -I -c 'import json, sys; d = json.load
 rpc libraries.scan "{\"library\":\"$library\"}" >/dev/null
 for _ in $(seq 1 60); do
     [ -n "$(ask albumId "Stats Album" | tr -d '\n')" ] && break
-    sleep 0.5
+    sleep 0.2
 done
 hyprctl dispatch 'hl.dsp.window.float({action="set"})' >/dev/null
 resize 1600 1000
@@ -53,7 +53,7 @@ expect "history.stats 7 days" "$(plays 7)" 4
 expect "history.stats 30 days" "$(plays 30)" 7
 
 go stats
-sleep 1.5
+settle 1.5
 expect "route is the statistics page" "$(ask route)" "stats/"
 expect "7 days: the page shows history.stats' plays" "$(shown)" "$(plays 7)"
 read -r rx ry rw rh _ < <(ask rect statsRange)
@@ -61,13 +61,13 @@ read -r rx ry rw rh _ < <(ask rect statsRange)
 shot stats-dark
 # the right third of the range selector is its 30 days segment
 wclick "$((rx + rw * 5 / 6))" "$((ry + rh / 2))"
-sleep 2
+settle 2
 expect "30 days: the page shows history.stats' plays" "$(shown)" "$(plays 30)"
 expect "30 days: the page stops before the play 40 days back" "$(shown)" 7
 expect "30 days: a bar per day" "$(ask countObjects statsBar)" 30
 shot stats-30
 look light m3e
-sleep 1
+settle 1
 shot stats-light
 resize 700 900
 shot stats-compact
@@ -76,7 +76,7 @@ look dark m3e
 
 # the first top artist is a link
 clickunder statsTopArtists "Stats Artist"
-sleep 1.5
+settle 1.5
 case "$(ask route)" in artist/*) fact "ok   a top artist opens its page: $(ask route)" ;; *) fail "a top artist did not open its page: $(ask route)" ;; esac
 
 # a wide card with several genres: the percent stays by its name and the colours differ; then a large history
@@ -99,7 +99,7 @@ db.executemany("INSERT INTO plays VALUES (?,?,?,?,?)", rows)
 db.commit()
 P
 go home
-sleep 1
+settle 1
 start=$(date +%s.%N)
 go stats
 for _ in $(seq 1 60); do
@@ -113,17 +113,17 @@ ping=$(date +%s%N)
 ask rect statsRange >/dev/null
 fact "large history: the UI answers in $((($(date +%s%N) - ping) / 1000000)) ms"
 resize 2200 1000
-sleep 1.5
+settle 1.5
 shot stats-big-wide
 look light m3e
-sleep 1
+settle 1
 shot stats-big-wide-light
 look dark m3e
 resize 1600 1000
 
 # clearing the history empties the page
 go stats
-sleep 1
+settle 1
 rpc history.clear '{}' >/dev/null
 sleep 2
 expect "after clearing: the totals are gone" "$(ask rect statsPlays)" ""

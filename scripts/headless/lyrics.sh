@@ -59,7 +59,7 @@ c = next(c for c in json.load(sys.stdin) if c["title"] == "Dux Player")
 print(sys.argv[1] % (*c["at"], *c["size"]))' "$1"
 }
 cap() {
-    sleep "${SETTLE:-1.5}"
+    settle
     grim -g "$(geometry '%d,%d %dx%d')" "$W/out/$1.png"
 }
 # the player paused at a time, so what a shot shows doesn't depend on timing
@@ -80,7 +80,7 @@ menu_click() { # a menu row by id, or the menu button
     if [ "$1" = button ]; then at=$(lyrics_menu '"%d %d" % tuple(d["button"])'); else at=$(lyrics_menu '"%d %d" % tuple(d["rows"]["'"$1"'"])'); fi
     read -r mx my <<<"$at"
     click $((x + mx)) $((y + my))
-    sleep 1
+    settle 1
 }
 
 dp play "$dir" >/dev/null
@@ -89,7 +89,7 @@ dp pause >/dev/null
 look dark bento
 expand true
 element lyrics view
-sleep 2
+settle 2
 
 at 4 bento-intro-ring
 at 8.1 bento-word-fill
@@ -131,20 +131,20 @@ cap bento-lyrics-menu
 width=$(lyrics_menu 'd["width"]')
 fact "no reset button at 0" "$(lyrics_menu 'd["reset"]')" None
 wtype -k Home
-sleep 0.4
+settle 0.4 150
 fact "Home reaches the slider" "$(lyrics_menu 'd["highlight"]')" timing
 wtype -k Right
-sleep 1
+settle 1
 fact "Right steps later" "$(lyrics_menu 'd["offset"]')" 0.5
 fact "menu width at +0.5" "$(lyrics_menu 'd["width"]')" "$width"
 cap bento-lyrics-menu-half
 wtype -k Right
-sleep 1
+settle 1
 fact "menu open after two steps" "$(lyrics_menu 'd["open"]')" True
 fact "offset after two steps" "$(lyrics_menu 'd["offset"]')" 1
 fact "centred line 1 s later" "$(centre)" "30.0 Headlights on the empty road"
 wtype -k Return
-sleep 0.5
+settle 0.5 150
 fact "Enter on the slider keeps the menu" "$(lyrics_menu 'd["open"]')" True
 fact "Enter on the slider keeps the timing" "$(lyrics_menu 'd["offset"]')" 1
 cap bento-lyrics-menu-nudged
@@ -171,7 +171,7 @@ for i in 1 2 3 4 5 6 7 8; do
 done
 sleep 0.3
 pointer u
-sleep 1
+settle 1
 fact "menu open after a drag" "$(lyrics_menu 'd["open"]')" True
 fact "offset after a drag" "$(lyrics_menu 'd["offset"]')" -10
 fact "slider after a drag" "$(lyrics_menu 'd["slider"]["value"]')" -20
@@ -182,7 +182,7 @@ fact "cli clamps" "$(dp lyrics offset -100)" "Lyrics timing -10.0 s"
 read -r x y w h <<<"$(geometry '%d %d %d %d')"
 read -r mx my <<<"$(lyrics_menu '"%d %d" % tuple(d["reset"])')"
 click $((x + mx)) $((y + my))
-sleep 1
+settle 1
 fact "menu open after reset" "$(lyrics_menu 'd["open"]')" True
 fact "offset after reset" "$(lyrics_menu 'd["offset"]')" 0
 fact "slider after reset" "$(lyrics_menu 'd["slider"]["value"]')" 0
@@ -207,11 +207,11 @@ fact "status is the row's description" "$(lyrics_menu 'd["infos"]["sidecar"]["de
 info_hover
 cap bento-lyrics-info
 click $((x + ix)) $((y + iy))
-sleep 0.5
+settle 0.5 150
 # a click that picked the row would close the menu
 fact "a click on the info icon keeps the menu" "$(lyrics_menu 'd["open"]')" True
 click $((x + 40)) $((y + h / 2))
-sleep 1
+settle 1
 fact "menu closed by a click outside" "$(lyrics_menu 'd["open"]')" False
 fact "cli later" "$(dp lyrics offset +0.5)" "Lyrics timing +0.5 s"
 fact "cli earlier" "$(dp lyrics offset -1)" "Lyrics timing -0.5 s"
@@ -235,7 +235,7 @@ for i in 1 2 3 4; do
 done
 sleep 0.5
 pointer u
-sleep 1
+settle 1
 fact "offset after a second drag" "$(lyrics_menu 'd["offset"]')" 5
 # a change from the command line shows in the menu left open after a drag
 dp lyrics offset 0 >/dev/null
@@ -243,7 +243,7 @@ sleep 1
 fact "slider follows the cli after a drag" "$(lyrics_menu 'd["slider"]["value"]')" 0
 read -r x y w h <<<"$(geometry '%d %d %d %d')"
 click $((x + 40)) $((y + h / 2))
-sleep 0.5
+settle 0.5 150
 pointer m $((x + w - 20)) $((y + h / 2))
 
 # playing: the line change and a far seek, a few frames apart
@@ -298,27 +298,27 @@ pointer m $((x + 40)) $((y + h / 2))
 sleep 0.3
 wtype -k Home
 wtype -k Right
-sleep 1
+settle 1
 fact "material: Right steps later" "$(lyrics_menu 'd["offset"]')" 0.5
 cap material-lyrics-menu
 wtype -k Up
-sleep 0.4
+settle 0.4 150
 fact "Up leaves the slider" "$(lyrics_menu 'd["highlight"] != "timing"')" True
 wtype -k Right
-sleep 0.5
+settle 0.5 150
 fact "Right off the slider keeps the timing" "$(lyrics_menu 'd["offset"]')" 0.5
 wtype -k Down
 wtype -k Left
-sleep 1
+settle 1
 fact "Left steps earlier" "$(lyrics_menu 'd["offset"]')" 0
 wtype -k Left
-sleep 1
+settle 1
 fact "Left below zero" "$(lyrics_menu 'd["offset"]')" -0.5
 cap material-lyrics-menu-earlier
 info_hover
 cap material-lyrics-info
 wtype -k Escape
-sleep 0.5
+settle 0.5 150
 fact "Escape closes the menu" "$(lyrics_menu 'd["open"]')" False
 dp lyrics offset 0 >/dev/null
 pointer m $((x + w - 20)) $((y + h / 2))

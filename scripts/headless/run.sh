@@ -5,6 +5,9 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 scenario=$(realpath "${1:-$here/smoke.sh}")
+# Held until this script ends: at most JOBS_MAX sessions run on the machine at once, whichever sweep they belong to.
+. "$here/slots.sh"
+take_slots "$scenario"
 # Short on purpose: Hyprland's socket path below it has to fit in 108 bytes.
 W=$(mktemp -d /tmp/dph.XXXXXX)
 mkdir -p "$W"/{bin,home,out,rt,music,tree,config/qtengine,state,cache,data}
@@ -64,6 +67,10 @@ cat >>"$W/tree/shell.qml" <<'Q'
         property var layout: null
         property var layouts: []
         property real started: 0
+        // the windows quietMs watches and when each last presented a frame
+        property var watched: ({})
+        property var lastFrame: ({})
+        property var popups: []
         property int idleCount: 0
         property var idleTarget: null
         function idleFrame() {
@@ -699,6 +706,35 @@ cat >>"$W/tree/shell.qml" <<'Q'
             const changes = k => l.filter((x, i) => i > 0 && x[k] !== l[i - 1][k] && x[k] > 0 && l[i - 1][k] > 0).length;
             return changes(0) + " " + changes(1);
         }
+        // quietMs(WINDOW): ms since that window (main or settings) or a menu popup opened from it last presented a frame,
+        // -1 when the window doesn't exist. The first call starts watching, so session.sh makes it before a scenario runs.
+        function quietMs(window: string): int {
+            const w = frameProbe.windowOf(window);
+            if (!w)
+                return -1;
+            if (frameProbe.watched[window] !== w) {
+                frameProbe.watched[window] = w;
+                frameProbe.lastFrame[window] = Date.now();
+                w.frameSwapped.connect(() => {
+                    frameProbe.lastFrame[window] = Date.now();
+                });
+            }
+            // a popup is its own window: its frames count too, and one seen for the first time just opened
+            for (const menu of frameProbe.allMenus()) {
+                const popup = menu.opened ? menu.children.find(c => c.item)?.item?.contentItem?.Window.window : null;
+                // opened, with its window still on the way
+                if (menu.opened && !popup)
+                    return 0;
+                if (!popup || frameProbe.popups.indexOf(popup) >= 0)
+                    continue;
+                frameProbe.popups.push(popup);
+                frameProbe.lastFrame.popup = Date.now();
+                popup.frameSwapped.connect(() => {
+                    frameProbe.lastFrame.popup = Date.now();
+                });
+            }
+            return Date.now() - Math.max(frameProbe.lastFrame[window], frameProbe.lastFrame.popup ?? 0);
+        }
         // idleStart(WINDOW) and idleStop(): the frames the main (or settings) window presented in between
         function idleStart(window: string): void {
             frameProbe.idleCount = 0;
@@ -805,6 +841,29 @@ cat >>"$W/tree/shell.qml" <<'Q'
             const row = frameProbe.firstIn(frameProbe.window().contentItem, i => i.visible && i.width > 0 && String(i).startsWith("TrackRow"));
             const p = row ? row.mapToItem(null, row.width / 2, row.height / 2) : null;
             return p ? Math.round(p.x) + " " + Math.round(p.y) : "";
+        }
+        // "header X" then one "LIBRARY X" per showing track row: the window x of the header cell labelled `label` and of
+        // each row's cell for the info line `line`
+        function columnXs(label: string, line: string): string {
+            const root = frameProbe.window().contentItem;
+            const out = [];
+            const head = frameProbe.firstIn(root, i => i.visible && i.width > 0 && i.label === label && i.key !== undefined && i.align !== undefined);
+            if (head)
+                out.push("header " + Math.round(head.mapToItem(null, 0, 0).x));
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (String(item).startsWith("TrackRow") && item.width > 0) {
+                    const cell = frameProbe.firstIn(item, i => i.visible && i.modelData?.line === line);
+                    if (cell)
+                        out.push((item.track?.library ?? "") + " " + Math.round(cell.mapToItem(null, 0, 0).x));
+                    return;
+                }
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(root);
+            return out.join("\n");
         }
         // one line "X Y W H" per visible item of the main window whose accessible name or text is `label`, in tree order,
         // relative to the window: the rail entry before the tile of the same name
@@ -922,6 +981,24 @@ cat >>"$W/tree/shell.qml" <<'Q'
                 return "";
             const p = hit.mapToItem(root, 0, 0);
             return [p.x, p.y, hit.width, hit.height].map(Math.round).join(" ") + " " + hit.enabled;
+        }
+        // the layout box of every visible transport button of the main window, "name x y w h" per line, in window
+        // coordinates and ignoring the button's own scale: a press that moves or resizes a neighbour shows here
+        function transportBoxes(): string {
+            const root = frameProbe.window().contentItem;
+            const out = [];
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (item.baseWidth !== undefined && item.contentMinWidth !== undefined) {
+                    const p = item.parent.mapToItem(root, item.x, item.y);
+                    out.push([item.objectName || "button", p.x, p.y, item.width, item.height].map(v => typeof v === "number" ? Math.round(v * 100) / 100 : v).join(" "));
+                }
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(root);
+            return out.join(";");
         }
         // "X Y": the centre of the first visible item of the main window whose tooltip is `label`, "" when none
         function pagePoint(label: string): string {
@@ -1258,7 +1335,7 @@ env -i LANG=C.UTF-8 USER="$USER" HOME="$W/home" PATH="$W/bin:$repo/core/bin:/usr
     HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
     XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/share}" QT_QPA_PLATFORMTHEME=qtengine DPLAYER_WINRULES=off DPLAYER_CAST=off DPLAYER_BACKEND="${DPLAYER_BACKEND:-}" DPLAYER_QS_CHILD="${DPLAYER_QS_CHILD:-}" \
     DPLAYER_DISABLE_HOT_RELOAD=1 HYPRLAND_NO_SD_NOTIFY=1 HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_CRASHREPORTER=1 \
-    W="$W" LIB="$here/lib.sh" SCENARIO="$scenario" SERVER="${SERVER:-}" GAP_MAX="${GAP_MAX:-}" SEEN_MAX="${SEEN_MAX:-}" DELAY="${DELAY:-}" SETTLE="${SETTLE:-}" FEEL_LEGS="${FEEL_LEGS:-}" FEEL_SPEED="${FEEL_SPEED:-}" \
+    W="$W" LIB="$here/lib.sh" SCENARIO="$scenario" SERVER="${SERVER:-}" GAP_MAX="${GAP_MAX:-}" SEEN_MAX="${SEEN_MAX:-}" DELAY="${DELAY:-}" SETTLE="${SETTLE:-}" FEEL_LEGS="${FEEL_LEGS:-}" FEEL_SPEED="${FEEL_SPEED:-}" HEADLESS_PROFILE="${HEADLESS_PROFILE:-}" \
     timeout -k 30 "${HEADLESS_TIMEOUT:-$limit}" dbus-run-session -- bash "$here/session.sh"
 status=$?
 

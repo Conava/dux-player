@@ -17,7 +17,7 @@ sleep 2
 
 # First, on a page built for the first time: its rows then arrive in the order that swapped the corners
 ui customize fullBento
-sleep 2
+settle 2
 ui elementOptions title
 audit "element options"
 shot element-options

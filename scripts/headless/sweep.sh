@@ -5,6 +5,9 @@
 # counting uncommitted and untracked files.
 # DRY=1 only prints the pick.
 # GAP_MAX, SEEN_MAX, DELAY and SETTLE reach the scenarios; the frame gap limits fail on a machine that is busy with other work.
+# JOBS_MAX (default 4) caps the sessions running on the machine at once, summed over every sweep and run (run.sh
+# queues for a slot), so a second sweep waits instead of loading the first. HEADLESS_PROFILE=1 prints where each run's
+# seconds went.
 # Each run is its own session: private runtime dir, D-Bus, compositors, helper build and output. The only thing
 # runs share is the dplayer-dev binary, which the make target builds once before the first starts.
 set -u
@@ -20,13 +23,13 @@ snappy|SERVER=1|^quickshell/Modules/(MainWindow|NowPlaying[A-Za-z]*|[A-Za-z]*Pag
 scroll||^quickshell/Modules/([A-Za-z]*Page|PageScroll|TrackList)\.qml$|^quickshell/Common/WheelInput\.js$
 navigation||^quickshell/Modules/(Router|MainWindow)\.qml$
 switch||^quickshell/Modules/(Router|MainWindow|BrowsePage|HomePage|PageScroll|MediaTile|MediaArt|AlbumArt|MediaRow|TrackRow|TrackList|ScopedSearch)\.qml$|^quickshell/Services/Catalog(Service\.qml|\.js)$|^quickshell/Widgets/D(IconButton|ActionButton|PressFeedback|ExpandedRail)\.qml$
-player||^quickshell/Modules/(NowPlayingBar|FloatingPlayer|NowPlayingElement|QueueList|NowPlayingView|FullViewBackground|PaneTabs|LyricsLine|LyricsView|MainWindow)\.qml$|^quickshell/Common/Layouts\.js$|^core/internal/player/player\.go$
-pages|SERVER=1|^quickshell/Modules/(MediaTile|Shelf|ShelfHeader|SpeedDialShelf|GenreChipsShelf|PageTint|AlbumPage|ArtistPage|PlaylistPage|DetailHero|BrowsePage|MainWindow|HomePage|TrackList)\.qml$|^quickshell/Widgets/DLetterIndex\.qml$|^quickshell/Common/Letters\.js$
-keys||^quickshell/Modules/(MainWindow|EscapeLayer|[A-Za-z]*Dialog|[A-Za-z]*Sheet|SearchBox|ScopedSearch)\.qml$|^quickshell/Common/EscapeStack\.js$|^quickshell/Widgets/
+player||^quickshell/Modules/(NowPlayingBar|FloatingPlayer|NowPlayingElement|QueueList|NowPlayingView|FullViewBackground|PaneTabs|LyricsLine|LyricsView|MainWindow)\.qml$|^quickshell/Common/Layouts\.js$|^quickshell/Services/PlayerService\.qml$|^core/internal/player/player\.go$
+pages|SERVER=1|^quickshell/Modules/(MediaTile|Shelf|ShelfHeader|SpeedDialShelf|GenreChipsShelf|PageTint|AlbumPage|ArtistPage|PlaylistPage|DetailHero|BrowsePage|MainWindow|HomePage|TrackList|TrackRow|RowEnd)\.qml$|^quickshell/Widgets/DLetterIndex\.qml$|^quickshell/Common/Letters\.js$
+keys||^quickshell/Modules/(MainWindow|EscapeLayer|[A-Za-z]*Dialog|[A-Za-z]*Sheet|SearchBox|ScopedSearch|SearchPage)\.qml$|^quickshell/Common/EscapeStack\.js$|^quickshell/Widgets/
 downloads|SERVER=1|^quickshell/Modules/Settings/(DownloadsSettings|DownloadedTracks|OfflineRuleDialog|OfflineItemPicker)\.qml$|^core/internal/cache/
 download|SERVER=1|^quickshell/Modules/(DownloadButton|PlayButtons|AlbumPage|ArtistPage|PlaylistPage)\.qml$
-library|SERVER=1|^quickshell/Modules/Settings/(LibrariesSettings|LibraryPage|LibraryDialog|LibraryServerDialog|ServerSignIn)\.qml$
-addserver|SERVER=1|^quickshell/Modules/Settings/(LibraryDialog|ServerSignIn)\.qml$|^core/internal/source/(jellyfin|subsonic)/
+library|SERVER=1|^quickshell/Modules/Settings/(LibrariesSettings|LibraryPage|LibraryDialog|LibraryServerDialog|ServerSignIn)\.qml$|^core/internal/library/manager\.go$|^core/internal/source/conflicts\.go$
+addserver|SERVER=1|^quickshell/Modules/Settings/(LibraryDialog|ServerSignIn)\.qml$|^core/internal/source/(jellyfin|subsonic)/|^core/internal/library/manager\.go$|^core/internal/source/conflicts\.go$
 builtin|DPLAYER_BACKEND=builtin|^core/internal/player/|^quickshell/Services/OutputService\.qml$|^quickshell/Modules/(Snackbar|DeviceButton|DeviceList|DevicePickerDialog)\.qml$|^quickshell/Modules/Settings/DevicesSettings\.qml$
 typing||^quickshell/Modules/(PageHeader|SearchBox|ScopedSearch|TrackList|BrowsePage|SearchPage)\.qml$|^quickshell/Common/RowModel\.qml$
 corners||^quickshell/Modules/Settings/|^quickshell/scripts/settings_index\.py$
@@ -41,10 +44,17 @@ lyrics||^quickshell/Modules/Lyrics[A-Za-z]*\.qml$|^quickshell/Services/LyricsCon
 reorder||^quickshell/Modules/Settings/PagesSettings\.qml$|^quickshell/Widgets/D(InstanceRow|ListItem|PressFeedback)\.qml$
 smoke||^core/internal/window/window\.go$|^core/cmd/dplayer/qs\.go$
 '
-# these measure frame gaps and click timing, which a loaded machine fails: they run first, one at a time
-ALONE=" motion snappy navigation player feel switch "
+# the scenarios with a "# headless-alone" line measure frame gaps and click timing, which a loaded machine fails: they
+# run first, one at a time (run.sh also gives them every machine-wide session slot)
+ALONE=" $(cd "$here" && grep -l '^# headless-alone' ./*.sh | sed 's|^\./||; s|\.sh$||' | tr '\n' ' ')"
+# scenario|legs: feel as three sessions at once instead of one that takes 6 minutes
+SHARDS='
+feel|tabs dialog speed hidden floating
+feel|idle pages shelf
+feel|trackchange press menu rail queue
+'
 # a change here runs every scenario
-HARNESS='^scripts/headless/(run\.sh|session\.sh|lib\.sh|audio\.sh|sweep\.sh|fakesubsonic\.py|ptr\.c|vp\.xml)$'
+HARNESS='^scripts/headless/(run\.sh|session\.sh|lib\.sh|slots\.sh|audio\.sh|sweep\.sh|fakesubsonic\.py|ptr\.c|vp\.xml)$'
 # UI code no row names runs one scenario that loads the whole window and fails on QML errors
 FALLBACK_RE='^quickshell/(Modules|Widgets|Common|Services|Shaders)/|^quickshell/shell\.qml$'
 FALLBACK=home
@@ -95,31 +105,47 @@ esac
 [ -n "${DRY:-}" ] && exit 0
 jobs=${JOBS:-4}
 results=$(mktemp -d /tmp/dphs.XXXXXX)
-runone() { # scenario
-    local s=$1 env row start
-    for row in "${rows[@]}"; do [ "${row%%|*}" = "$s" ] && env=$(cut -d'|' -f2 <<<"$row"); done
-    start=$SECONDS
-    env ${env:-} "$here/run.sh" "$here/$s.sh" >"$results/$s.log" 2>&1
-    local rc=$?
-    printf '%s %s %s\n' "$rc" "$((SECONDS - start))" "$(sed -n 's/^output: //p' "$results/$s.log")" >"$results/$s.res"
-}
+# a long scenario runs as several sessions at once, each with its share of the legs (FEEL_LEGS selects them)
+declare -A shard_env=()
+runs=()
 for s in "${picked[@]}"; do
-    case "$ALONE" in *" $s "*) runone "$s" ;; esac
+    n=0
+    while IFS='|' read -r name legs; do
+        [ "$name" = "$s" ] || continue
+        n=$((n + 1))
+        runs+=("$s-$n")
+        shard_env["$s-$n"]="FEEL_LEGS=$legs"
+    done <<<"$SHARDS"
+    [ "$n" = 0 ] && runs+=("$s")
 done
-for s in "${picked[@]}"; do
-    case "$ALONE" in *" $s "*) continue ;; esac
+base() { if [ -n "${shard_env[$1]:-}" ]; then echo "${1%-*}"; else echo "$1"; fi; }
+runone() { # run name: a scenario, or a scenario's shard as NAME-N
+    local r=$1 s env=() row start rc
+    s=$(base "$r")
+    for row in "${rows[@]}"; do [ "${row%%|*}" = "$s" ] && read -ra env <<<"$(cut -d'|' -f2 <<<"$row")"; done
+    [ -n "${shard_env[$r]:-}" ] && env+=("${shard_env[$r]}")
+    start=$SECONDS
+    env "${env[@]}" "$here/run.sh" "$here/$s.sh" >"$results/$r.log" 2>&1
+    rc=$?
+    printf '%s %s %s\n' "$rc" "$((SECONDS - start))" "$(sed -n 's/^output: //p' "$results/$r.log")" >"$results/$r.res"
+}
+for r in "${runs[@]}"; do
+    case "$ALONE" in *" $(base "$r") "*) runone "$r" ;; esac
+done
+for r in "${runs[@]}"; do
+    case "$ALONE" in *" $(base "$r") "*) continue ;; esac
     while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do wait -n; done
-    runone "$s" &
+    runone "$r" &
 done
 wait
 
 fail=0
 printf '\n%-12s %-6s %5s  %s\n' scenario result secs output
-for s in "${picked[@]}"; do
-    read -r rc secs out <"$results/$s.res"
+for r in "${runs[@]}"; do
+    read -r rc secs out <"$results/$r.res"
     res=ok
     [ "$rc" = 0 ] || { res=FAIL; fail=1; }
-    printf '%-12s %-6s %5s  %s\n' "$s" "$res" "$secs" "${out:-(see $results/$s.log)}"
+    printf '%-12s %-6s %5s  %s\n' "$r" "$res" "$secs" "${out:-(see $results/$r.log)}"
 done
 echo "logs: $results"
 exit $fail

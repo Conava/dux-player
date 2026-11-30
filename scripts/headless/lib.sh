@@ -4,6 +4,13 @@
 #   artists, three albums, 21 tracks and the playlist "Server Mix"; its password sits in a fresh keyring on the private
 #   bus. The session waits for its catalog sync. Needs gnome-keyring-daemon. Writing MS to "$W/server/delay" makes it
 #   answer every call after MS milliseconds; deleting the file stops that.
+#   settle [SECONDS] [MS]  the pause after an action: returns once the main window (and its menus) drew nothing for MS ms
+#                    (250), after SECONDS (1.5, or SETTLE) at the latest. A window that draws every frame, like one with a
+#                    playing track, waits the whole SECONDS: pause first when the scenario allows it
+#   calm [WINDOW] [MS] [SECONDS]  the same for main or settings; fails after SECONDS (9) instead of giving up quietly
+#   wait_until WHAT SECONDS CMD...  polls CMD until it succeeds; fails the run with WHAT when it doesn't in time.
+#                    ask_is WANT NAME ARGS makes a condition of an ask: wait_until "the route" 10 ask_is albums/ route
+#   HEADLESS_PROFILE=1  times every sleep, calm, ask/ui, dp and screenshot into out/profile.log and prints the totals
 #   shot NAME        screenshot to out/NAME.png
 #   go PAGE          show a page: home, libraries, history, search, ...
 #   expand true|false  open or close the full now playing view
@@ -52,9 +59,40 @@
 #   ask scaleAt X Y main|settings  the smallest scale an item at that window point is drawn with
 #   dimmed A B       1 when the settings window's left edge is darker in out/B.png than in out/A.png: a dialog opened
 #                    between the shots really draws its scrim, rather than only reporting itself open
-dp() { dplayer-dev "$@"; }
+# HEADLESS_PROFILE=1 times every sleep, UI call, daemon call and screenshot of the scenario into out/profile.log and
+# prints where the run's seconds went at the end: per kind, and the scenario lines that cost the most.
+if [ -n "${HEADLESS_PROFILE:-}" ]; then
+    prof() {
+        local kind=$1 start=${EPOCHREALTIME/./} rc i at="?"
+        shift
+        "$@"
+        rc=$?
+        for i in "${!BASH_SOURCE[@]}"; do
+            [ "${BASH_SOURCE[$i]}" = "$SCENARIO" ] && { at=${BASH_LINENO[$((i - 1))]}; break; }
+        done
+        echo "$kind $((${EPOCHREALTIME/./} - start)) $at" >>"$W/out/profile.log"
+        return $rc
+    }
+    sleep() { prof sleep command sleep "$@"; }
+    grim() { prof shot command grim "$@"; }
+    hyprctl() { prof hyprctl command hyprctl "$@"; }
+    magick() { prof image command magick "$@"; }
+    python3() { prof python command python3 "$@"; }
+    wtype() { prof keys command wtype "$@"; }
+    profile_report() { # microseconds the scenario took
+        [ -s "$W/out/profile.log" ] || return 0
+        awk -v wall="$1" '
+            { us[$1] += $2; n[$1]++; line[$3] += $2; kind[$3] = kind[$3] " " $1 }
+            END {
+                for (k in us) { sum += us[k]; printf "profile %-8s %7.1f s %6d calls\n", k, us[k] / 1e6, n[k] }
+                printf "profile %-8s %7.1f s (everything else: shell work, waiting on pipes)\n", "other", (wall - sum) / 1e6
+                for (l in line) printf "profile-line %d %.1f\n", l, line[l] / 1e6 | "sort -k3 -nr | head -12"
+            }' "$W/out/profile.log"
+    }
+fi
+dp() { ${HEADLESS_PROFILE:+prof dp} dplayer-dev "$@"; }
 # The UI runtime through the dev build, like the window launcher starts it; a function, so the real qs stays on PATH for the fallback. Warn level keeps the runtime's "Loaded" line out of every call's stderr.
-qs() { DPLAYER_LOG_LEVEL=warn dplayer-dev qs "$@"; }
+qs() { ${HEADLESS_PROFILE:+prof ipc} env DPLAYER_LOG_LEVEL=warn dplayer-dev qs "$@"; }
 
 wait_for_daemon() {
     for _ in $(seq 1 60); do
@@ -77,11 +115,77 @@ print(f.readline().decode().strip())
 P
 }
 
+# ms of a decimal number of seconds
+ms_of() { awk -v s="$1" 'BEGIN { printf "%d", s * 1000 }'; }
+now_ms() { NOW=$((${EPOCHREALTIME/./} / 1000)); }
+# ask_is WANT NAME ARGS: the reply of ask NAME ARGS is WANT
+ask_is() { [ "$(ask "${@:2}" | tr -d '\n')" = "$1" ]; }
+# wait_until WHAT SECONDS CMD...: polls CMD every 50 ms and returns as soon as it succeeds. When it doesn't in time, the
+# run fails with a message naming WHAT.
+wait_until() {
+    local what=$1 secs=$2 end
+    shift 2
+    now_ms
+    end=$((NOW + $(ms_of "$secs")))
+    until "$@" >/dev/null 2>&1; do
+        now_ms
+        if [ "$NOW" -ge "$end" ]; then
+            echo "FAIL timed out after ${secs}s waiting for $what" | tee -a "$W/out/facts.txt" >&2
+            qs log -p "$W/tree" >"$W/out/ui.log" 2>&1
+            exit 1
+        fi
+        command sleep 0.05
+    done
+}
+# quiet_ms WINDOW: ms since the window last presented a frame, -1 when it isn't there. Not through qs, so a profile
+# counts a calm as one step.
+quiet_ms() { env DPLAYER_LOG_LEVEL=warn dplayer-dev qs ipc -p "$W/tree" call headless quietMs "$1" 2>/dev/null; }
+# calm [WINDOW] [MS] [SECONDS]: returns 0 once the window (main, or settings) presented no frame for MS ms (250) and the
+# call is at least MS old, so the first frame of an action the window hasn't answered yet still counts; 1 when that
+# doesn't happen within SECONDS (9).
+calm_() {
+    local win=${1:-main} ms=${2:-250} q start end nap
+    now_ms
+    start=$NOW
+    end=$((NOW + $(ms_of "${3:-9}")))
+    while :; do
+        now_ms
+        nap=$((start + ms - NOW))
+        if [ "$nap" -le 0 ]; then
+            q=$(quiet_ms "$win")
+            [ "${q:--1}" -ge "$ms" ] && return 0
+            now_ms
+            [ "$NOW" -ge "$end" ] && return 1
+            nap=$ms
+            [ "${q:--1}" -ge 0 ] && nap=$((ms - q))
+        fi
+        [ "$nap" -lt 20 ] && nap=20
+        [ "$nap" -gt 900 ] && nap=900
+        printf -v nap '0.%03d' "$nap"
+        command sleep "$nap"
+    done
+}
+calm() { ${HEADLESS_PROFILE:+prof calm} calm_ "$@"; }
+# settle [SECONDS] [MS]: the pause after an action that animates or loads: returns once the main window presented no
+# frame for MS ms (250), after SECONDS (SETTLE, else 1.5) at the latest. A window that never rests, like one with a
+# playing seekbar updating, costs the whole of SECONDS, the fixed wait this replaces.
+settle() { calm main "${2:-250}" "${1:-${SETTLE:-1.5}}" || true; }
 ask() { qs ipc -p "$W/tree" call headless "$@"; }
 ui() { qs ipc -p "$W/tree" call headless "$@" >/dev/null; }
-go() { ui go "$1"; sleep "${SETTLE:-1.5}"; }
-expand() { ui expand "$1"; sleep "${SETTLE:-1.5}"; }
-look() { ui look "$1" "$2"; sleep "${SETTLE:-1.5}"; }
+go() {
+    ui go "$1"
+    wait_until "the route $1/" 10 ask_is "$1/" route
+    settle "" 200
+}
+expand() {
+    ui expand "$1"
+    wait_until "the full view to be $1" 10 ask_is "$1" nowPlaying
+    settle "" 200
+}
+look() {
+    ui look "$1" "$2"
+    settle "" 200
+}
 element() { ui element "$1" "$2"; }
 shot() { grim "$W/out/$1.png"; }
 # logmark FILE prints a mark; logsince FILE MARK prints the lines added since it. The UI log rotates at 2 MiB, and
@@ -101,7 +205,8 @@ frames() {
     shift
     qs ipc -p "$W/tree" call headless framesStart >/dev/null
     "$@"
-    sleep 1.5
+    # 700 ms of quiet: a stall inside the motion is itself a gap to record, so the wait must outlast any stall worth failing on
+    calm main 700 1.5
     qs ipc -p "$W/tree" call headless framesStop >"$W/out/$name.frames"
 }
 

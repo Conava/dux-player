@@ -52,12 +52,12 @@ wait_for_daemon
 sleep 5
 
 go tracks
-sleep 2
+settle 2
 check_all "unfocused"
 
 # A focused search field puts a press catcher over the whole window, which must leave the cursors alone
 click 2253 116
-sleep 1
+settle 1
 check_all "focused"
 
 nohand() { # NAME FROM
@@ -86,14 +86,14 @@ round() { # NAME X Y W H, the item's box in window coordinates
 wtype -k Escape
 dp play "$W/music" >/dev/null
 ui coverShape side rounded
-sleep 2
+settle 2
 ui element dock bar
-sleep 2
+settle 2
 read -r cx cy cw ch _ < <(ask coverRect)
 round "side panel cover" "$cx" "$cy" "$cw" "$ch"
 ui element dock bar
 ui playerLook floating
-sleep 2
+settle 2
 read -r rx ry rw rh _ < <(ask rect floatingRing)
 round "floating ring" "$rx" "$ry" "$rw" "$rh"
 
