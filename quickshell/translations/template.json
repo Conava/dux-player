@@ -1001,6 +1001,20 @@
     "comment": ""
   },
   {
+    "term": "Already added as %1",
+    "translation": "",
+    "context": "why a server can't be added, %1 is the library for the same account",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Already in %1",
+    "translation": "",
+    "context": "why a folder can't be added, %1 is the library that holds it",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Already on home",
     "translation": "",
     "context": "an item that is already a home shelf",
@@ -1088,13 +1102,6 @@
     "term": "Applies to Shuffle all and to playback after the queue ends.",
     "translation": "",
     "context": "playback settings section description",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Applies to new windows.",
-    "translation": "",
-    "context": "window title bars toggle description",
     "reference": "",
     "comment": ""
   },
@@ -1610,6 +1617,20 @@
     "comment": ""
   },
   {
+    "term": "Choose Random or Similar first.",
+    "translation": "",
+    "context": "why the tracks added setting is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Choose Similar first.",
+    "translation": "",
+    "context": "why the similar tracks setting is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Choose folder",
     "translation": "",
     "context": "library dialog folder action",
@@ -1697,6 +1718,13 @@
     "term": "Clear selection",
     "translation": "",
     "context": "selection bar action",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Clear the queue?",
+    "translation": "",
+    "context": "clear the queue confirmation title",
     "reference": "",
     "comment": ""
   },
@@ -1907,20 +1935,6 @@
     "term": "Corners",
     "translation": "",
     "context": "appearance style group",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Couldn't add the library",
-    "translation": "",
-    "context": "toast when the daemon refuses a new local library",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Couldn't add the server",
-    "translation": "",
-    "context": "toast when the daemon refuses a new server library",
     "reference": "",
     "comment": ""
   },
@@ -3052,13 +3066,6 @@
     "comment": ""
   },
   {
-    "term": "Enter a name.",
-    "translation": "",
-    "context": "add local library dialog, why add is disabled",
-    "reference": "",
-    "comment": ""
-  },
-  {
     "term": "Enter a path",
     "translation": "",
     "context": "library dialog action that shows a folder path field",
@@ -3405,6 +3412,13 @@
     "term": "Folder not found. It was removed or its drive isn't mounted.",
     "translation": "",
     "context": "why a track can't play",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Folder not found: %1",
+    "translation": "",
+    "context": "why a library can't be added, %1 is the folder",
     "reference": "",
     "comment": ""
   },
@@ -5145,6 +5159,13 @@
     "comment": ""
   },
   {
+    "term": "Not used by the floating player.",
+    "translation": "",
+    "context": "why the bottom bar settings are off",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Nothing matches \"%1\".",
     "translation": "",
     "context": "search page empty result",
@@ -5565,13 +5586,6 @@
     "comment": ""
   },
   {
-    "term": "Play after this one",
-    "translation": "",
-    "context": "queue row action",
-    "reference": "",
-    "comment": ""
-  },
-  {
     "term": "Play counts are reset. Favorites and ratings are kept.",
     "translation": "",
     "context": "clear history confirmation",
@@ -5929,6 +5943,13 @@
     "comment": ""
   },
   {
+    "term": "Queue cleared",
+    "translation": "",
+    "context": "toast after clearing the queue",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Queue header",
     "translation": "",
     "context": "now playing setting",
@@ -6244,6 +6265,13 @@
     "comment": ""
   },
   {
+    "term": "Removes the folders and the favorites and ratings of their tracks. No files are deleted.",
+    "translation": "",
+    "context": "remove local library confirmation",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Removing",
     "translation": "",
     "context": "general settings section label",
@@ -6548,13 +6576,6 @@
     "term": "Resets now playing, pages, rows and menus, home and navigation. Custom pages are kept.",
     "translation": "",
     "context": "reset all customization confirmation",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Resets start view, style and surfaces.",
-    "translation": "",
-    "context": "now playing reset description",
     "reference": "",
     "comment": ""
   },
@@ -7448,6 +7469,13 @@
     "comment": ""
   },
   {
+    "term": "Sort by: %1",
+    "translation": "",
+    "context": "track list sort button, %1 is the sort key",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Sorted ascending",
     "translation": "",
     "context": "State of a sortable column header",
@@ -7626,13 +7654,6 @@
     "term": "Streams from a %1 server",
     "translation": "",
     "context": "library badge tooltip, %1 is the server kind",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Streams from a server",
-    "translation": "",
-    "context": "track row cloud icon",
     "reference": "",
     "comment": ""
   },
@@ -7899,13 +7920,6 @@
     "term": "The file is too large",
     "translation": "",
     "context": "why a layout file can't be imported | why a theme file can't be imported",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "The folders are removed from Dux Player. No files are deleted.",
-    "translation": "",
-    "context": "remove local library confirmation",
     "reference": "",
     "comment": ""
   },
@@ -8274,9 +8288,23 @@
     "comment": ""
   },
   {
+    "term": "Turn off Reduce motion first.",
+    "translation": "",
+    "context": "why the ripple effects setting is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Turn on an account on the Scrobbling page first.",
     "translation": "",
     "context": "why a library's scrobbling setting is unavailable",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Turn on crossfade or silence skipping first.",
+    "translation": "",
+    "context": "why keep albums gapless is off",
     "reference": "",
     "comment": ""
   },
@@ -8438,6 +8466,13 @@
     "term": "Uses the bar's title, controls and buttons. Tabs follow the button order.",
     "translation": "",
     "context": "side panel editor setting description",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Uses the folder name",
+    "translation": "",
+    "context": "library dialog name placeholder for a local library",
     "reference": "",
     "comment": ""
   },
