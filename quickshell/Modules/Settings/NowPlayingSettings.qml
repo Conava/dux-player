@@ -25,6 +25,10 @@ Item {
     readonly property var openPanes: UiConfig.lyricsOn ? ["last", "lyrics", "queue", "cover"] : ["last", "queue", "cover"]
     readonly property var playerLooks: ["card", "attached", "floating"]
     readonly property var paneLooks: ["player", "card", "attached"]
+    readonly property bool floatingBar: UiConfig.nowPlaying.playerLook === "floating"
+    // the side panel reads the bar's layout while it follows it, so the bar's card stays editable
+    readonly property bool barUnused: floatingBar && !UiConfig.surface("side").panesFollowBar
+    readonly property string floatingNote: I18n.tr("Not used by the floating player.", "why the bottom bar settings are off")
     readonly property bool twoColumns: overview.width >= SettingsMetrics.overviewTwoColumnWidth
 
     function surfaceLabel(id) {
@@ -98,6 +102,7 @@ Item {
             "queueHeader": true,
             "background": "plain"
         });
+        SettingsData.fullViewTopBar = false;
     }
 
     SettingsPage {
@@ -223,6 +228,8 @@ Item {
             SettingsButtonGroupRow {
                 text: I18n.tr("Bottom bar", "now playing placement option")
                 keywords: "bento material style"
+                enabled: !root.floatingBar
+                description: root.floatingBar ? root.floatingNote : ""
                 model: root.styleNames
                 currentIndex: UiConfig.playerStyles.indexOf(UiConfig.nowPlaying.barStyle)
                 onSelectionChanged: (index, selected) => {
@@ -275,6 +282,8 @@ Item {
                     title: root.surfaceLabel(modelData)
                     badge: root.badgeOf(modelData)
                     summary: root.summaryOf(modelData)
+                    enabled: modelData !== "bar" || !root.barUnused
+                    note: modelData === "bar" && root.floatingBar ? root.floatingNote : ""
                     warning: UiConfig.problems(modelData)[0] ?? ""
                     preview: root.previewOf(modelData)
                     previewSize: root.previewSizeOf(modelData)
@@ -287,7 +296,7 @@ Item {
             SettingsRow {
                 title: I18n.tr("Reset all now playing", "now playing settings action")
                 keywords: "defaults"
-                subtitle: I18n.tr("Resets start view, style and surfaces.", "now playing reset description")
+                subtitle: I18n.tr("Resets the bar, side panel and both full views.", "reset now playing confirmation")
                 iconName: "restart_alt"
                 clickable: true
                 onClicked: resetDialog.ask()

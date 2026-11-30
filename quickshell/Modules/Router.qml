@@ -54,6 +54,8 @@ Singleton {
     property bool speedPickerOpen: false
     // the shown page's own search field, which Ctrl+F focuses before the global search
     property Item pageSearch: null
+    // the search page while it shows, which the search fields hand Down and Enter to
+    property SearchPage searchResults: null
     // the shown page's scrolling view, through its PageScroll
     property PageScroll pageScroll: null
     // the offset the route being shown goes back to, -1 for a new visit; only set while the page changes, so a view

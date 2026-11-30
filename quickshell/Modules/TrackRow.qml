@@ -18,9 +18,13 @@ DListItem {
     property bool showArt: false
     // the wide layout: info lines become columns under a sortable header
     property bool columns: false
+    // some row of the list is from an unreachable server: other rows keep the cloud slot's width
+    property bool reserveCloud: false
     property bool compact: false
     property var lines: ["artist", "album"]
     property var lineOptions: ({})
+    // what the list is sorted by; without columns its value goes on the title line and out of the subtitle
+    property string sortKey: ""
     // the wide layout's columns, widths and title share, worked out once by the list
     property var columnSpecs: []
     property real titleWeight: PlayerMetrics.titleColumnWeight
@@ -35,7 +39,8 @@ DListItem {
     readonly property bool isCurrent: track !== null && PlayerService.currentKey === PlayerService.key(track)
     readonly property bool hovering: root.hovered || leadHover.hovered || rowEnd.pointerInside || menu.opened
     // the end of the row shows duration and library
-    readonly property var infoLines: lines.filter(l => l !== "duration" && l !== "library")
+    readonly property var infoLines: lines.filter(l => l !== "duration" && l !== "library" && (columns || l !== sortKey))
+    readonly property string sortText: columns ? "" : UiConfig.sortValue(track ?? {}, sortKey, lineOptions)
     readonly property string info: UiConfig.infoText(track ?? {}, infoLines, lineOptions)
     // why it can't play right now; the row stays, greyed, and the queue passes over it
     readonly property string unavailable: PlayerService.unavailableReason(track)
@@ -92,6 +97,7 @@ DListItem {
     }
 
     RowLayout {
+        id: rowLayout
         anchors.fill: parent
         opacity: root.unavailable !== "" ? Theme.disabledOpacity : 1
         anchors.leftMargin: Theme.spacingL
@@ -208,6 +214,7 @@ DListItem {
         }
 
         Column {
+            id: titleColumn
             Layout.fillWidth: true
             Layout.preferredWidth: root.titleWeight
             Layout.minimumWidth: PlayerMetrics.columnTitleMinWidth
@@ -215,6 +222,7 @@ DListItem {
             spacing: Theme.spacingXXS
 
             StyledText {
+                id: titleText
                 width: parent.width
                 text: root.compact && root.subtitle !== "" ? Phrases.join(root.track?.title ?? "", root.subtitle) : root.track?.title ?? ""
                 font.pixelSize: Theme.fontSizeMedium
@@ -296,6 +304,11 @@ DListItem {
             item: root.track
             hovering: root.hovering
             fixedLibrary: root.columns
+            reserveCloud: root.columns && root.reserveCloud
+            value: root.sortText
+            valueMaxWidth: root.width * PlayerMetrics.sortValueShare
+            // the value rides the title line, not the middle of a two-line row
+            valueLift: titleColumn.y + titleText.height / 2 - rowLayout.height / 2
             timeWidth: root.timeWidth
             narrow: !root.columns && root.width < PlayerMetrics.fullRowWidth
             textColor: root.supportingContentColor

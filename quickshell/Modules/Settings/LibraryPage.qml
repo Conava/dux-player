@@ -24,7 +24,7 @@ Column {
     readonly property ConfirmDialog removeDialog: ConfirmDialog {
         host: root
         title: I18n.tr("Remove \"%1\"?", "remove library confirmation title").arg(root.library?.name ?? "")
-        supportingText: root.server ? I18n.tr("The server and its saved password are removed from Dux Player. Nothing is deleted on the server.", "remove server library confirmation") : I18n.tr("The folders are removed from Dux Player. No files are deleted.", "remove local library confirmation")
+        supportingText: root.server ? I18n.tr("The server and its saved password are removed from Dux Player. Nothing is deleted on the server.", "remove server library confirmation") : I18n.tr("Removes the folders and the favorites and ratings of their tracks. No files are deleted.", "remove local library confirmation")
         confirmText: I18n.tr("Remove", "button that removes an item")
         onConfirmed: PlayerService.removeLibrary(root.libraryId)
     }
@@ -59,7 +59,7 @@ Column {
             return Phrases.libraryBusy(library);
         if (!library.lastScan)
             return "";
-        return I18n.tr("Last scanned %1", "library row status, %1 is a date and time").arg(new Date(library.lastScan * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat));
+        return I18n.tr("Last scanned %1", "library row status, %1 is a date and time").arg(Phrases.shortDateTime(new Date(library.lastScan * 1000)));
     }
 
     function address() {

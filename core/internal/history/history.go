@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -89,6 +90,9 @@ type Store struct {
 	// Sources are the working libraries; servers among them add their own
 	// counts to Top. Set before the first Top.
 	Sources func(ctx context.Context) ([]source.Source, error)
+	// Moves maps a library's merged album ids to the albums they became
+	// (library.Store.AlbumMoves); FollowMoves rewrites plays with them.
+	Moves func(ctx context.Context, lib string) (map[string]string, error)
 	// bg is the store's lifetime, for the background full reads.
 	bg     context.Context
 	cancel context.CancelFunc
@@ -177,6 +181,67 @@ func (s *Store) Add(ctx context.Context, t source.Track, at time.Time) error {
 	bump(s.tracks, t.ID)
 	bump(s.albums, t.AlbumID)
 	return nil
+}
+
+// FollowMoves rewrites plays recorded under an album id that has since
+// moved to another album (Moves), so they count for the album it became.
+func (s *Store) FollowMoves(ctx context.Context) error {
+	if s.Moves == nil {
+		return nil
+	}
+	used, err := s.playedAlbums(ctx)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var rewritten int64
+	for _, lib := range slices.Sorted(maps.Keys(used)) {
+		moves, err := s.Moves(ctx, lib)
+		if err != nil {
+			return fmt.Errorf("album moves of %s: %w", lib, err)
+		}
+		for _, old := range used[lib] {
+			to, ok := moves[old]
+			if !ok {
+				continue
+			}
+			// The cover id of a local album is its album id.
+			res, err := tx.ExecContext(ctx, `UPDATE plays SET album_id = ?3, track = json_set(track, '$.albumId', ?3,
+				'$.coverId', CASE WHEN json_extract(track, '$.coverId') = ?2 THEN ?3 ELSE json_extract(track, '$.coverId') END)
+				WHERE library = ?1 AND album_id = ?2`, lib, old, to)
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			rewritten += n
+		}
+	}
+	if err := tx.Commit(); err != nil || rewritten == 0 {
+		return err
+	}
+	return s.reload(ctx)
+}
+
+// playedAlbums lists the album ids of the plays, per library.
+func (s *Store) playedAlbums(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT library, album_id FROM plays WHERE album_id != ''")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var lib, id string
+		if err := rows.Scan(&lib, &id); err != nil {
+			return nil, err
+		}
+		out[lib] = append(out[lib], id)
+	}
+	return out, rows.Err()
 }
 
 // Prune drops plays older than months; 0 keeps everything.
@@ -513,8 +578,12 @@ func (s *Store) Stats(ctx context.Context, days int) (Stats, error) {
 			acc.n++
 			acc.ref, acc.lib, acc.last = a, t.Library, at
 		}
-		if g := strings.TrimSpace(t.Genre); g != "" {
-			k := strings.ToLower(g)
+		// A local file's genres are joined with "; ".
+		for _, g := range strings.Split(t.Genre, ";") {
+			if g = strings.TrimSpace(g); g == "" {
+				continue
+			}
+			k := source.Fold(g)
 			acc := genres[k]
 			if acc == nil {
 				acc = &genreAcc{}

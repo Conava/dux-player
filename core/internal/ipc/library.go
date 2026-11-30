@@ -47,6 +47,7 @@ func RegisterLibraries(r *Registry, d *Deps) {
 		MethodSpec{Name: "browse.search", Desc: "Search one library", Params: []ParamSpec{Req("library", ""), Req("query", ""), Opt("limit", "per kind, default 20")}, Read: true},
 		MethodSpec{Name: "browse.details", Desc: "Everything known about a track or album: its fields plus file, format, tags, ReplayGain, cache", Params: []ParamSpec{Req("library", ""), Req("kind", "track|album"), Req("id", "track id or album id")}, Read: true},
 		MethodSpec{Name: "browse.cover", Desc: "Local file path of cover art", Params: []ParamSpec{Req("library", ""), Req("id", "coverId"), Opt("size", "pixels, if the server scales")}, Read: true},
+		MethodSpec{Name: "browse.albumMoves", Desc: "Ids of albums a scan merged, each mapped to the album it is now", Params: []ParamSpec{Req("library", "")}, Read: true},
 	)
 	r.Group("playlists", func(ctx context.Context, w *ConnWriter, req Request) { handlePlaylists(ctx, w, req, *d) },
 		MethodSpec{Name: "playlists.list", Desc: "Server playlists of a library", Params: []ParamSpec{Req("library", "")}, Read: true},
@@ -162,8 +163,8 @@ func libraryParams(p map[string]any, keepEmpty bool) (map[string]any, map[string
 	return config, secrets
 }
 
-// RescanStale scans the libraries whose index has files to reread: after an
-// index migration or a change of the artist separators.
+// RescanStale scans the libraries whose index has files to reread or
+// folders left ungrouped by a scan that stopped.
 func RescanStale(deps Deps) {
 	ids, err := deps.Libraries.Store().Stale(deps.Ctx)
 	if err != nil {
@@ -194,9 +195,13 @@ func scan(deps Deps, lib string, background bool) {
 	}
 	if err != nil {
 		log.Warnf("scan %s: %s", lib, logtext.Clean(err.Error()))
+		code, message := library.CodeScanFailed, "Couldn't scan the library"
+		var r library.Reason
+		if errors.As(err, &r) && r.Code == library.CodeServerUnreachable {
+			code, message = r.Code, r.Message
+		}
 		deps.Bus.Publish(library.TopicLibraries, map[string]any{"type": "scanFailed", "library": lib,
-			"code": library.CodeScanFailed, "error": "Couldn't scan the library",
-			"background": background || errors.Is(err, context.Canceled)})
+			"code": code, "error": message, "background": background || errors.Is(err, context.Canceled)})
 		return
 	}
 	log.Infof("scan %s: %+v", lib, stats)
@@ -219,6 +224,10 @@ func handleBrowse(ctx context.Context, w *ConnWriter, req Request, deps Deps) {
 			return
 		}
 		w.Respond(req.ID, map[string]string{"path": path, "color": source.CoverColor(filepath.Join(deps.CacheDir, "colors"), path)})
+		return
+	}
+	if req.Method == "browse.albumMoves" {
+		Reply(w, req.ID)(albumMoves(ctx, deps, lib))
 		return
 	}
 	if req.Method == "browse.details" {
@@ -255,6 +264,16 @@ func handleBrowse(ctx context.Context, w *ConnWriter, req Request, deps Deps) {
 		annotate(deps, &r)
 		Reply(w, req.ID)(r, err)
 	}
+}
+
+// albumMoves answers for any library id, also one that is off or gone:
+// without moves it is an empty object.
+func albumMoves(ctx context.Context, deps Deps, lib string) (map[string]string, error) {
+	store := deps.Libraries.Store()
+	if store == nil {
+		return map[string]string{}, nil
+	}
+	return store.AlbumMoves(ctx, lib)
 }
 
 // details is the Track or Album with the source's Details laid over it,

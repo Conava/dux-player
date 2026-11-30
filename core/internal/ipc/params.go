@@ -125,10 +125,15 @@ func Refs(p map[string]any, key string) ([]source.Ref, error) {
 // Reply writes v or err, for calls that return both.
 func Reply(w *ConnWriter, id int) func(any, error) {
 	return func(v any, err error) {
+		var d library.Detailed
 		var r library.Reason
 		switch {
+		case errors.As(err, &d):
+			_ = w.WriteResponse(codedError{ID: id, Error: d.Message, Code: d.Code, Detail: d.Detail})
 		case errors.As(err, &r):
 			_ = w.WriteResponse(codedError{ID: id, Error: r.Message, Code: r.Code})
+		case errors.Is(err, source.ErrNotFound):
+			_ = w.WriteResponse(codedError{ID: id, Error: err.Error(), Code: library.CodeNotFound})
 		case err != nil:
 			w.RespondError(id, err.Error())
 		default:
@@ -138,11 +143,12 @@ func Reply(w *ConnWriter, id int) func(any, error) {
 }
 
 // codedError is an error reply with a code the UI words; Error is plain
-// English.
+// English. Detail names the folder or library a refusal is about.
 type codedError struct {
-	ID    int    `json:"id,omitempty"`
-	Error string `json:"error"`
-	Code  string `json:"code"`
+	ID     int    `json:"id,omitempty"`
+	Error  string `json:"error"`
+	Code   string `json:"code"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // ReplyOK answers {ok: true} or the error.

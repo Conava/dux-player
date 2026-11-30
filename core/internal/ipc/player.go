@@ -61,7 +61,7 @@ func RegisterPlayer(r *Registry, d *Deps) {
 	)
 	r.Group("queue", func(ctx context.Context, w *ConnWriter, req Request) { handleQueue(ctx, w, req, *d) },
 		MethodSpec{Name: "queue.list", Desc: "The queue and the current index", Read: true},
-		MethodSpec{Name: "queue.add", Desc: "Add tracks to the queue", Params: []ParamSpec{Opt("tracks", tracksDesc), Opt("paths", pathsDesc), Opt("album", albumDesc), Opt("playlist", "library:playlistId, a server playlist"), Opt("library", listDesc), Opt("sort", "with library"), Opt("artist", "with library"), Opt("favorites", "true: every favorite track"), Opt("next", "true: insert after the current track")}},
+		MethodSpec{Name: "queue.add", Desc: "Add tracks to the queue", Params: []ParamSpec{Opt("tracks", tracksDesc), Opt("paths", pathsDesc), Opt("album", albumDesc), Opt("playlist", "library:playlistId, a server playlist"), Opt("library", listDesc), Opt("sort", "with library"), Opt("artist", "with library"), Opt("favorites", "true: every favorite track"), Opt("next", "true: insert after the current track"), Opt("at", "insert at this queue index, clamped to the queue; not with next")}},
 		MethodSpec{Name: "queue.remove", Desc: "Remove a queue entry", Params: []ParamSpec{Req("index", "")}},
 		MethodSpec{Name: "queue.move", Desc: "Move a queue entry", Params: []ParamSpec{Req("from", ""), Req("to", "")}},
 		MethodSpec{Name: "queue.jump", Desc: "Play the queue entry at index", Params: []ParamSpec{Req("index", "")}},
@@ -381,7 +381,7 @@ func handleQueue(ctx context.Context, w *ConnWriter, req Request, deps Deps) {
 				err = errors.New("nothing to add")
 				break
 			}
-			err = pl.Enqueue(ctx, tracks, params.BoolLoose(p, "next"))
+			err = enqueue(ctx, pl, p, tracks)
 		}
 	case "queue.remove":
 		var i int
@@ -414,6 +414,22 @@ func handleQueue(ctx context.Context, w *ConnWriter, req Request, deps Deps) {
 		return
 	}
 	w.Respond(req.ID, q)
+}
+
+// enqueue adds at the index "at" when given, so Undo can put entries back in
+// two calls whatever the queue length; otherwise appends or plays next.
+func enqueue(ctx context.Context, pl *player.Player, p map[string]any, tracks []source.Track) error {
+	at, hasAt, err := Num(p, "at")
+	next := params.BoolLoose(p, "next")
+	switch {
+	case err != nil:
+		return err
+	case hasAt && next:
+		return errors.New("give at or next, not both")
+	case hasAt:
+		return pl.Insert(ctx, tracks, int(at))
+	}
+	return pl.Enqueue(ctx, tracks, next)
 }
 
 // refsOnly reports a play of nothing but track refs, longer than what

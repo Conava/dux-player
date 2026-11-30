@@ -57,6 +57,20 @@ Item {
     property int anchorIndex: -1
 
     readonly property bool columns: sortable && layout === "list" && width >= PlayerMetrics.compactBreakpoint
+    // a row of an unreachable server gives every row of the columns the cloud slot's width
+    readonly property bool anyServerDown: {
+        if (!columns)
+            return false;
+        const seen = {};
+        for (const t of tracks) {
+            const lib = t?.library ?? "";
+            if (seen[lib] === undefined)
+                seen[lib] = PlayerService.isRemote(lib) && PlayerService.library(lib)?.available === false;
+            if (seen[lib])
+                return true;
+        }
+        return false;
+    }
     // widths of the columns being dragged, by line; only written to the settings on release
     property var draft: ({})
     readonly property var columnOptions: ({
@@ -89,6 +103,12 @@ Item {
     readonly property string titleSort: Layouts.columnSort(columnOptions, "title")
     // the sort has no header cell (Plays, Last played, ...), so it gets one of its own to show and flip it
     readonly property bool sortHidden: columns && sortKey !== "" && sortKey !== titleSort && sortKey !== "duration" && sortKey !== orderKey && !columnList.some(c => c.sort === sortKey)
+    // without the header (narrow window, compact layout) the page's TrackSortButton changes the sort
+    readonly property bool sortMenu: sortable && !columns && tracks.length > 0
+    readonly property var sortEntries: Layouts.sortKeys(columnOptions, orderKey, UiConfig.sortChoices("tracks"), sortKey).map(key => ({
+                "key": key,
+                "label": UiConfig.sortLabel(key === titleSort ? "title" : key, sizedLineOptions)
+            }))
     readonly property var selectedSet: {
         const set = {};
         for (const i of selectedIndexes)
@@ -465,6 +485,7 @@ Item {
                         actions: headerActions
                         item: root.tracks[0] ?? null
                         fixedLibrary: true
+                        reserveCloud: root.anyServerDown
                         timeWidth: root.timeWidth
                         timeHeader: Component {
                             SortCell {
@@ -536,9 +557,11 @@ Item {
             number: root.ranked ? index + 1 : root.numbered ? (modelData.position !== undefined ? modelData.position + 1 : modelData.number ?? index + 1) : 0
             showArt: root.showArt
             columns: root.columns
+            reserveCloud: root.anyServerDown
             compact: root.layout === "compact"
             lines: root.lines
             lineOptions: root.lineOptions
+            sortKey: root.sortKey
             columnSpecs: root.columnList
             titleWeight: root.titleWeight
             timeWidth: root.timeWidth

@@ -75,7 +75,7 @@ DFlickable {
     }
 
     function dayLabel(date) {
-        return dateOf(date).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
+        return Phrases.shortDate(dateOf(date));
     }
 
     NumberAnimation {

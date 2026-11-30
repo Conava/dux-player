@@ -56,8 +56,11 @@ Singleton {
 
     // the shell syncs window transparency to its popup value unless floatingWindowSyncGlobal is off
     readonly property bool shellWindowSync: shell.value("floatingWindowSyncGlobal", true)
-    readonly property real popupTransparency: fromShell.transparency ? shell.value("popupTransparency", 1) : SettingsData.windowTransparency
-    readonly property real floatingWindowTransparency: fromShell.transparency ? (shellWindowSync ? popupTransparency : shell.value("floatingWindowTransparency", 1)) : SettingsData.windowTransparency
+    // lowest opacity our own setting applies; a smaller stored value stays in the file
+    readonly property real minWindowOpacity: 0.5
+    readonly property real ownWindowOpacity: Math.max(minWindowOpacity, SettingsData.windowTransparency)
+    readonly property real popupTransparency: fromShell.transparency ? shell.value("popupTransparency", 1) : ownWindowOpacity
+    readonly property real floatingWindowTransparency: fromShell.transparency ? (shellWindowSync ? popupTransparency : shell.value("floatingWindowTransparency", 1)) : ownWindowOpacity
     readonly property real foregroundLayerTransparency: fromShell.transparency ? shell.value("foregroundLayerTransparency", 1) : 1
     readonly property bool foregroundLayers: fromShell.transparency ? shell.value("blurForegroundLayers", true) : true
     readonly property real floatingWindowForegroundTransparency: fromShell.transparency && !shellWindowSync ? shell.value("floatingWindowForegroundTransparency", 1) : foregroundLayerTransparency

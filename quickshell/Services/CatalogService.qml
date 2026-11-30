@@ -26,6 +26,9 @@ Singleton {
     // kinds the daemon can add: local, subsonic, jellyfin
     property var libraryKinds: []
     property var albums: []
+    // "library:old album id" -> "library:album id" for albums a scan merged into another, so old ids in pins,
+    // shelves and history still open the album
+    property var albumMoves: ({})
     // library id -> true once its albums are in `albums`
     property var albumLibraries: ({})
     // counts every replacement of `albums`, so a reload that keeps the length is still noticed
@@ -47,6 +50,15 @@ Singleton {
             "artists": [],
             "tracks": []
         })
+    // the trimmed query searchResults answer; behind searchQuery until the search for the new text starts
+    property string searchResultsQuery: ""
+    // searchResults are for the text as typed, though libraries may still be answering
+    readonly property bool searchResultsCurrent: !searchDelay.running && searchResultsQuery === searchQuery.trim()
+    // every library answered the current text
+    readonly property bool searchDone: searchResultsCurrent && _searchPending === 0
+    property int _searchPending: 0
+    // a reply of an older run must not count against the current one
+    property int _searchRun: 0
 
     // "library:coverId" → file URL / dominant "#rrggbb"; "" while it loads or when there is none
     property var covers: ({})
@@ -57,36 +69,8 @@ Singleton {
     readonly property var _sortedTracks: ({})
 
     readonly property var genres: {
-        const byId = {};
         const on = _enabledSet();
-        const entry = (id, name) => byId[id] ?? (byId[id] = {
-                    "id": id,
-                    "name": name,
-                    "albumCount": 0,
-                    "trackCount": 0,
-                    "libraries": []
-                });
-        const albumGenre = {};
-        for (const a of albums) {
-            albumGenre[a.id] = a.genreId;
-            if (!on[a.library] || !a.genreId)
-                continue;
-            const g = entry(a.genreId, a.genre);
-            g.albumCount++;
-            g.trackCount += a.trackCount;
-            if (g.libraries.indexOf(a.library) < 0)
-                g.libraries.push(a.library);
-        }
-        // a track whose genre differs from its album's adds to its own genre (the album's count stays as it was)
-        for (const t of tracks) {
-            if (!on[t.library] || !t.genreId || t.genreId === albumGenre[t.albumId])
-                continue;
-            const g = entry(t.genreId, t.genre);
-            g.trackCount++;
-            if (g.libraries.indexOf(t.library) < 0)
-                g.libraries.push(t.library);
-        }
-        return Object.keys(byId).map(id => byId[id]);
+        return Catalog.genreList(albums, tracks, lib => on[lib] === true);
     }
     readonly property var albumsByArtist: Catalog.groupBy(albums, a => a.artistId)
     readonly property var tracksByAlbum: Catalog.groupBy(tracks, t => t.albumId)
@@ -94,13 +78,14 @@ Singleton {
     signal serverTestFinished(bool ok, string message, int ticket)
 
     // Quick Connect, one request at a time. state: "" | "requesting" | "waiting" | "approved" | "done" | "expired"
-    // | "off" | "failed"; errorCode is the daemon's code behind "failed". The secret stays in the daemon.
+    // | "off" | "failed"; errorCode and errorDetail are the daemon's reason behind "failed". The secret stays in the daemon.
     property var quickConnect: ({
             "state": "",
             "session": "",
             "code": "",
             "library": "",
-            "errorCode": ""
+            "errorCode": "",
+            "errorDetail": ""
         })
     // the kinds that sign in with Quick Connect
     property var quickConnectKinds: []
@@ -138,12 +123,15 @@ Singleton {
         return m ? Object.assign({}, a, m) : a;
     }
 
+    // ids are folded genre names; a stored "Rock" finds "rock"
     function genre(id) {
-        return genres.find(g => g.id === id) ?? null;
+        const k = Catalog.fold(id);
+        return genres.find(g => g.id === k) ?? null;
     }
 
     function album(id) {
-        return albums.find(a => a.id === id) ?? null;
+        const k = albumMoves[id] ?? id;
+        return albums.find(a => a.id === k) ?? null;
     }
 
     // true once the albums of the id's library are in and none matches
@@ -288,7 +276,7 @@ Singleton {
     }
 
     function albumTracks(albumId) {
-        return (tracksByAlbum[albumId] ?? []).slice().sort((a, b) => a.disc - b.disc || a.number - b.number);
+        return (tracksByAlbum[albumMoves[albumId] ?? albumId] ?? []).slice().sort((a, b) => a.disc - b.disc || a.number - b.number || Catalog.naturalCompare(a.title, b.title));
     }
 
     function artistAlbums(artistId) {
@@ -342,7 +330,7 @@ Singleton {
                         list.push(Object.assign({}, a, {
                             "albumCount": own.length
                         }, wantGenres ? {
-                            "genres": own.map(al => al.genreId)
+                            "genres": own.map(al => al.genre)
                         } : {}));
                 }
                 if (lib !== "")
@@ -407,8 +395,10 @@ Singleton {
         const lib = filters.library ?? "";
         if (lib !== "" && (type === "albums" || type === "tracks"))
             list = list.filter(i => i.library === lib);
-        if ((filters.genre ?? "") !== "")
-            list = list.filter(i => i.genreId === filters.genre);
+        if ((filters.genre ?? "") !== "") {
+            const k = Catalog.fold(filters.genre);
+            list = list.filter(i => Catalog.hasGenre(i, k));
+        }
         if (filters.favorites)
             list = list.filter(i => i.favorite);
         const passes = Rules.compile(options.rules, type, Date.now() / 1000);
@@ -504,47 +494,71 @@ Singleton {
         };
     }
 
+    // Each library answers with its best matches; merged, they are ranked again so a better match from a later
+    // library goes above a weaker one from an earlier library.
     function _runSearch() {
         const text = searchQuery;
         const q = text.trim();
+        const run = ++_searchRun;
+        _searchPending = 0;
         // servers match nothing on one letter
-        if (q.length < PlayerMetrics.searchMinLength)
+        if (q.length < PlayerMetrics.searchMinLength) {
+            searchResultsQuery = q;
             return;
+        }
         searchResults = _emptyResults();
+        const order = libraries.map(l => l.id);
+        const at = lib => order.indexOf(lib);
         for (const l of libraries) {
             if (!Catalog.browsable(l))
                 continue;
             const lib = l.id;
+            _searchPending++;
             DaemonBridge.call("browse.search", {
                 "library": lib,
                 "query": q,
                 "limit": PlayerMetrics.searchLimit
             }, result => {
-                if (root.searchQuery !== text)
+                if (run !== root._searchRun)
                     return;
-                if (result.error) {
-                    root.log.warn("search failed in", lib, result.error);
-                    DaemonBridge.notice(root.libraryName(lib) ? I18n.tr("Couldn't search %1", "toast when searching a library fails, %1 is the library").arg(root.libraryName(lib)) : I18n.tr("Couldn't search the library", "toast when searching a library that no longer exists fails"));
-                    return;
+                // in finally, so searchDone turns true only once the last results are in
+                try {
+                    if (root.searchQuery !== text)
+                        return;
+                    if (result.error) {
+                        root.log.warn("search failed in", lib, result.error);
+                        DaemonBridge.notice(root.libraryName(lib) ? I18n.tr("Couldn't search %1", "toast when searching a library fails, %1 is the library").arg(root.libraryName(lib)) : I18n.tr("Couldn't search the library", "toast when searching a library that no longer exists fails"));
+                        return;
+                    }
+                    const r = root.searchResults;
+                    root.searchResults = {
+                        "albums": Catalog.mergeRanked(r.albums, (result.albums ?? []).map(a => Catalog.album(a)), "albums", q, at),
+                        "artists": Catalog.mergeRanked(r.artists, (result.artists ?? []).map(a => Catalog.artist(a)), "artists", q, at),
+                        "tracks": Catalog.mergeRanked(r.tracks, (result.tracks ?? []).map(t => Catalog.track(t)), "tracks", q, at)
+                    };
+                } finally {
+                    root._searchPending--;
                 }
-                const r = root.searchResults;
-                root.searchResults = {
-                    "albums": r.albums.concat((result.albums ?? []).map(a => Catalog.album(a))),
-                    "artists": r.artists.concat((result.artists ?? []).map(a => Catalog.artist(a))),
-                    "tracks": r.tracks.concat((result.tracks ?? []).map(t => Catalog.track(t)))
-                };
             });
         }
+        // last, once the replies are counted: searchResultsCurrent must not see the new text over the old results
+        searchResultsQuery = q;
     }
 
     // Libraries
 
-    function addLocalLibrary(name, folders) {
-        DaemonBridge.request("libraries.add", {
+    // A server library's fallback name: its address without the scheme and trailing slashes.
+    function _addressName(url) {
+        return url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/+$/, "");
+    }
+
+    // done gets the daemon's reply: {…} or {error, code, detail} when it refuses
+    function addLocalLibrary(name, folders, done) {
+        DaemonBridge.call("libraries.add", {
             "kind": "local",
-            "name": name,
+            "name": name || (folders[0] ?? "").split("/").filter(part => part !== "").pop() || "",
             "folders": folders
-        }, I18n.tr("Couldn't add the library", "toast when the daemon refuses a new local library"));
+        }, done);
     }
 
     // The password goes to the keyring in the daemon; it never lands in libraries or settings.
@@ -565,14 +579,14 @@ Singleton {
         }, done);
     }
 
-    function addServerLibrary(kind, name, url, user, password) {
-        DaemonBridge.request("libraries.add", {
+    function addServerLibrary(kind, name, url, user, password, done) {
+        DaemonBridge.call("libraries.add", {
             "kind": kind,
-            "name": name || url.replace(/^https?:\/\//, ""),
+            "name": name || _addressName(url),
             "url": url,
             "username": user,
             "password": password
-        }, I18n.tr("Couldn't add the server", "toast when the daemon refuses a new server library"));
+        }, done);
     }
 
     // counts requests and cancels; a reply of an older one is not the current request
@@ -591,13 +605,14 @@ Singleton {
             "session": "",
             "code": "",
             "library": "",
-            "errorCode": ""
+            "errorCode": "",
+            "errorDetail": ""
         });
         DaemonBridge.call("libraries.quickConnect", libraryId ? {
             "library": libraryId
         } : {
             "kind": kind,
-            "name": name || url.replace(/^https?:\/\//, ""),
+            "name": name || _addressName(url),
             "url": url
         }, r => {
             if (ticket !== root._quickConnectTicket) {
@@ -610,7 +625,8 @@ Singleton {
             if (r.error) {
                 _setQuickConnect({
                     "state": r.code === "quickConnectOff" ? "off" : "failed",
-                    "errorCode": r.code
+                    "errorCode": r.code,
+                    "errorDetail": r.detail
                 });
                 return;
             }
@@ -670,16 +686,20 @@ Singleton {
         }
         if (old)
             _patchLibrary(id, shown);
-        DaemonBridge.request("libraries.update", params, I18n.tr("Couldn't save the library", "toast when editing a library's name, folders or server fails"), () => {
+        DaemonBridge.call("libraries.update", params, r => {
+            if (r.error) {
+                // a refusal names the folder or the library that already holds it
+                DaemonBridge.notice(Phrases.reason(r.code, "", r.detail) || I18n.tr("Couldn't save the library", "toast when editing a library's name, folders or server fails"));
+                if (old)
+                    root._patchLibrary(id, undo);
+                return;
+            }
             // a rename or a new url doesn't change what the daemon's libraries event compares
             root.refreshLibraries(false);
             if (patch.folders !== undefined)
                 root.rescanLibrary(id);
             else
                 root._loadLibrary(id);
-        }, () => {
-            if (old)
-                root._patchLibrary(id, undo);
         });
     }
 
@@ -761,8 +781,8 @@ Singleton {
         const a = album(id);
         if (!a)
             return;
-        if ((tracksByAlbum[id] ?? []).length >= a.trackCount) {
-            then(albumTracks(id));
+        if ((tracksByAlbum[a.id] ?? []).length >= a.trackCount) {
+            then(albumTracks(a.id));
             return;
         }
         DaemonBridge.request("browse.album", {
@@ -829,6 +849,10 @@ Singleton {
         DaemonBridge.call("browse.artist", _splitId(id), a => {
             if (a.error) {
                 root.log.info("artist", id, a.error);
+                if (a.code === "notFound") {
+                    then(null);
+                    return;
+                }
                 root._loadFailed(root._splitId(id).library);
                 then(null);
                 return;
@@ -1077,7 +1101,8 @@ Singleton {
                     "state": e.state,
                     "code": e.code ?? quickConnect.code,
                     "library": e.library ?? "",
-                    "errorCode": e.errorCode ?? ""
+                    "errorCode": e.errorCode ?? "",
+                    "errorDetail": e.errorDetail ?? ""
                 });
             return;
         case "scanProgress":
@@ -1109,7 +1134,7 @@ Singleton {
                 "error": e.error ?? "",
                 "errorCode": e.code ?? ""
             });
-            DaemonBridge.notice(I18n.tr("Couldn't scan %1", "toast when a library scan fails, %1 is the library").arg(libraryName(e.library)));
+            DaemonBridge.notice(e.code === "serverUnreachable" ? Phrases.reason(e.code, e.error) : I18n.tr("Couldn't scan %1", "toast when a library scan fails, %1 is the library").arg(libraryName(e.library)));
             return;
         }
     }
@@ -1190,23 +1215,45 @@ Singleton {
         if (!hasCapability(id, "browse"))
             return;
         const failText = root.loadFailedText(id);
-        DaemonBridge.request("browse.artists", {
+        // the moves come first, so an old id never shows as missing between the albums and their moves
+        DaemonBridge.call("browse.albumMoves", {
             "library": id
-        }, failText, artistList => DaemonBridge.request("browse.albums", {
+        }, moves => DaemonBridge.request("browse.artists", {
                 "library": id
-            }, failText, albumList => {
-                if (stale())
-                    return;
-                const libAlbums = albumList.map(a => Catalog.album(a));
-                const own = Catalog.groupBy(libAlbums, a => a.artistId);
-                root.artists = root.artists.filter(a => a.library !== id).concat(artistList.map(a => Catalog.artist(a, own[a.library + ":" + a.id])));
-                root.albums = root.albums.filter(a => a.library !== id).concat(libAlbums);
-                root.albumLibraries = Object.assign({}, root.albumLibraries, {
-                    [id]: true
-                });
-            }));
+            }, failText, artistList => DaemonBridge.request("browse.albums", {
+                    "library": id
+                }, failText, albumList => {
+                    if (stale())
+                        return;
+                    const libAlbums = albumList.map(a => Catalog.album(a));
+                    const own = Catalog.groupBy(libAlbums, a => a.artistId);
+                    root.albumMoves = root._withMoves(id, moves);
+                    root.artists = root.artists.filter(a => a.library !== id).concat(artistList.map(a => Catalog.artist(a, own[a.library + ":" + a.id])));
+                    root.albums = root.albums.filter(a => a.library !== id).concat(libAlbums);
+                    root.albumLibraries = Object.assign({}, root.albumLibraries, {
+                        [id]: true
+                    });
+                })));
         if (_paging[id] !== undefined || _allTracksWanted)
             _pageTracks(id);
+    }
+
+    // albumMoves with the library's entries replaced by a browse.albumMoves reply ({old: new}); an error or
+    // anything else counts as no moves
+    function _withMoves(library, moves) {
+        const out = {};
+        const prefix = library + ":";
+        for (const k in albumMoves) {
+            if (!k.startsWith(prefix))
+                out[k] = albumMoves[k];
+        }
+        if (!moves || typeof moves !== "object" || moves.error || Array.isArray(moves))
+            return out;
+        for (const old in moves) {
+            if (typeof moves[old] === "string")
+                out[prefix + old] = prefix + moves[old];
+        }
+        return out;
     }
 
     // The first full track list shown pages every library in once (500 per call) and keeps it;
@@ -1309,6 +1356,7 @@ Singleton {
         _loadGeneration[id] = (_loadGeneration[id] ?? 0) + 1;
         artists = artists.filter(a => a.library !== id);
         albums = albums.filter(a => a.library !== id);
+        albumMoves = _withMoves(id, null);
         albumLibraries = Object.assign({}, albumLibraries, {
             [id]: false
         });

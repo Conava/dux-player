@@ -471,18 +471,17 @@ SettingsPage {
         SettingsSliderRow {
             text: I18n.tr("Window opacity", "appearance setting")
             keywords: "transparent"
-            minimum: 0
+            minimum: Math.round(StyleSource.minWindowOpacity * 100)
             maximum: 100
             step: 5
             unit: "%"
-            value: Math.round(SettingsData.windowTransparency * 100)
+            value: Math.round(StyleSource.ownWindowOpacity * 100)
             onSliderDragFinished: finalValue => SettingsData.windowTransparency = finalValue / 100
         }
 
         SettingsToggleRow {
             text: I18n.tr("Title bars", "window title bars toggle label")
             keywords: "decorations csd window header"
-            description: I18n.tr("Applies to new windows.", "window title bars toggle description")
             checked: SettingsData.windowTitleBars
             onToggled: value => SettingsData.windowTitleBars = value
         }
@@ -531,6 +530,8 @@ SettingsPage {
 
         SettingsToggleRow {
             text: I18n.tr("Ripple effects", "appearance setting")
+            enabled: !StyleSource.reduceMotion
+            description: enabled ? "" : I18n.tr("Turn off Reduce motion first.", "why the ripple effects setting is off")
             checked: SettingsData.enableRippleEffects
             onToggled: value => SettingsData.enableRippleEffects = value
         }
@@ -556,6 +557,7 @@ SettingsPage {
         SettingsToggleRow {
             text: I18n.tr("Blur behind menus", "appearance setting")
             keywords: "transparency"
+            enabled: StyleSource.floatingWindowTransparency < 1
             description: I18n.tr("Requires compositor blur and a transparent window.", "appearance setting description")
             checked: SettingsData.blurEnabled
             onToggled: value => SettingsData.blurEnabled = value

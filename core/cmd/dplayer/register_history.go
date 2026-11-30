@@ -9,6 +9,7 @@ import (
 
 	"github.com/Conava/dux-player/core/internal/history"
 	"github.com/Conava/dux-player/core/internal/ipc"
+	"github.com/Conava/dux-player/core/internal/library"
 	"github.com/Conava/dux-player/core/internal/player"
 )
 
@@ -29,6 +30,7 @@ func init() {
 			}
 			s.Server = d.Libraries.Server
 			s.Sources = d.Libraries.Working
+			s.Moves = d.Libraries.Store().AlbumMoves
 			historyStore.Store(s)
 			d.Stats = s
 			go func() {
@@ -37,11 +39,18 @@ func init() {
 			}()
 			changed := make(chan struct{}, 1)
 			go prune(d, s, changed)
+			scanned := make(chan struct{}, 1)
+			scanned <- struct{}{}
+			go followMoves(d, s, scanned)
 			d.Bus.On(d.Ctx, func(topic string, data any) {
-				if topic == ipc.TopicSettings {
-					select {
-					case changed <- struct{}{}:
-					default:
+				switch topic {
+				case ipc.TopicSettings:
+					poke(changed)
+					return
+				case library.TopicLibraries:
+					// A scan or a change on disk may have merged albums.
+					if ev, _ := data.(map[string]any); ev["type"] == "scanDone" || ev["type"] == "indexChanged" {
+						poke(scanned)
 					}
 					return
 				}
@@ -51,10 +60,32 @@ func init() {
 					return
 				}
 				d.Bus.Publish(history.Topic, map[string]any{"type": "played", "track": ev.Track, "playedAt": ev.PlayedAt})
-			}, ipc.TopicSettings, player.TopicPlayed)
+			}, ipc.TopicSettings, player.TopicPlayed, library.TopicLibraries)
 			return nil
 		},
 	})
+}
+
+func poke(c chan<- struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// followMoves rewrites the plays of merged albums at start and after each
+// scan, in the background: the history works meanwhile, with the old ids.
+func followMoves(d *daemon, s *history.Store, scanned <-chan struct{}) {
+	for {
+		select {
+		case <-d.Ctx.Done():
+			return
+		case <-scanned:
+			if err := s.FollowMoves(d.Ctx); err != nil && d.Ctx.Err() == nil {
+				log.Warnf("history: follow merged albums: %v", err)
+			}
+		}
+	}
 }
 
 // prune keeps the history to the configured months: at start, daily and

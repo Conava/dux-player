@@ -17,6 +17,8 @@ DSearchField {
     font.pixelSize: Theme.fontSizeMedium
     backgroundColor: Theme.chipSurface
     normalBorderColor: Theme.outlineVariant
+    // the search page is the one showing
+    readonly property bool onSearchPage: Router.page === "search" && Router.searchResults !== null
     onVisibleChanged: claim()
     onEnabledChanged: claim()
     Component.onCompleted: claim()
@@ -25,10 +27,21 @@ DSearchField {
             Router.pageSearch = null;
     }
 
+    Keys.onDownPressed: event => {
+        event.accepted = onSearchPage && Router.searchResults.focusFirstResult();
+    }
+
+    onAccepted: {
+        if (onSearchPage)
+            Router.searchResults.acceptFirstResult();
+    }
+
     readonly property EscapeLayer _escapeLayer: EscapeLayer {
         owner: root
         active: root.inputFocused
         onEscaped: {
+            if (root.onSearchPage)
+                Router.searchResults.cancelOpen();
             if (root.text !== "")
                 root.text = "";
             else

@@ -11,6 +11,22 @@ SettingsPage {
     id: root
 
     readonly property var providers: PlayerService.lyricsProviders
+    readonly property bool serverLyrics: CatalogService.libraries.some(l => (l.capabilities ?? []).indexOf("lyrics") >= 0)
+    // the server row is hidden without a library that has lyrics; the list shows the rest and keeps the full order
+    readonly property var shownIndices: root.providers.map((p, i) => i).filter(i => root.serverLyrics || root.providers[i].id !== "server")
+    readonly property var shownProviders: root.shownIndices.map(i => root.providers[i])
+
+    // indices are positions in the shown list; a hidden entry keeps its place in the full order
+    function moveShown(indices) {
+        const order = root.providers.map((p, i) => i);
+        const placed = indices.map(i => root.shownIndices[i]);
+        let next = 0;
+        for (let pos = 0; pos < order.length; pos++) {
+            if (root.shownIndices.indexOf(pos) >= 0)
+                order[pos] = placed[next++];
+        }
+        PlayerService.moveLyricsProviders(order);
+    }
 
     SettingsPageIntro {
         text: I18n.tr("Local lyrics files first, then the providers below.", "lyrics settings intro")
@@ -110,9 +126,9 @@ SettingsPage {
         id: list
         enabled: SettingsService.settings.lyrics
         width: parent.width
-        model: root.providers
+        model: root.shownProviders
         flickable: root
-        onReordered: indices => PlayerService.moveLyricsProviders(indices)
+        onReordered: indices => root.moveShown(indices)
 
         delegate: ReorderRow {
             id: entry

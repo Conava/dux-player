@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -58,7 +57,7 @@ func (f fakeCatalog) Collaborators(_ context.Context, lib string, ids []string, 
 func (f fakeCatalog) TracksByGenre(_ context.Context, lib, genre string, limit int) ([]source.Track, error) {
 	var out []source.Track
 	for _, t := range f.tracks {
-		if t.Library == lib && strings.EqualFold(t.Genre, genre) && len(out) < limit {
+		if t.Library == lib && source.HasGenre(t.Genre, genre) && len(out) < limit {
 			out = append(out, t)
 		}
 	}
@@ -474,4 +473,17 @@ func TestTopUp(t *testing.T) {
 			assert.LessOrEqual(t, *calls, maxRounds)
 		})
 	}
+}
+
+func TestPickFindsEachGenreOfASeed(t *testing.T) {
+	seed := track("seed", "s")
+	seed.Genre = "Rock; Pop"
+	var pool []source.Track
+	for i := range 4 {
+		tr := track(fmt.Sprintf("r%d", i), fmt.Sprintf("o%d", i))
+		tr.Genre = "rock"
+		pool = append(pool, tr)
+	}
+	got := Pick(context.Background(), Input{Seeds: []source.Track{seed}, Catalog: fakeCatalog{pool}, Profile: Adventurous}, 3)
+	assert.NotEmpty(t, got, "a seed of Rock and Pop draws Rock tracks")
 }

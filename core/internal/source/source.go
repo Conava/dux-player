@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 
+	duxlyrics "github.com/duxlabs-dev/dux-go/lyrics"
+
 	"github.com/Conava/dux-player/core/internal/loudness"
 )
 
@@ -476,6 +478,12 @@ type QuickConnect interface {
 	QuickConnectFinish(ctx context.Context, secret string) (user string, err error)
 }
 
+// ServerLyrics is a source whose server serves lyrics for its tracks
+// (OpenSubsonic songLyrics, Jellyfin). Empty lyrics mean none.
+type ServerLyrics interface {
+	Lyrics(ctx context.Context, id string) (*duxlyrics.Lyrics, error)
+}
+
 // Capability flags reported per library. The UI enables a feature only
 // when its flag is listed. Names are part of the IPC protocol: never rename
 // one, only add.
@@ -496,6 +504,7 @@ const (
 	CapDetails         = "details"         // Detailer: file, format and tag facts for browse.details
 	CapQuickConnect    = "quickConnect"    // QuickConnect: sign in with a code approved on another device
 	CapWriteMarks      = "writeMarks"      // ratings and favorites can be written to the files (tagwrite.Files)
+	CapLyrics          = "lyrics"          // ServerLyrics: the server serves lyrics for its tracks
 )
 
 // Capabilities names what src can do: the optional interfaces it
@@ -519,6 +528,7 @@ func Capabilities(src Source) []string {
 		{CapScrobble, is[Scrobbler](src)},
 		{CapDetails, is[Detailer](src)},
 		{CapQuickConnect, is[QuickConnect](src)},
+		{CapLyrics, is[ServerLyrics](src)},
 	}
 	caps := []string{}
 	for _, c := range checks {

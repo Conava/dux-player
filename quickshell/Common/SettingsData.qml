@@ -236,7 +236,7 @@ Singleton {
             property string pageHeader: "tint"
             property string paletteStyle: "tonalSpot"
             property string albumLayout: "stacked"
-            property bool letterIndex: false
+            property bool letterIndex: true
             property var shortcuts: ({})
             property bool trackTileOpensAlbum: false
             property string artColorMode: "off"

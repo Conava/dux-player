@@ -8,6 +8,7 @@ import qs.DCommon.Widgets
 import qs.Widgets
 import qs.Modules.Settings
 import "../Services/Rules.js" as Rules
+import "../Services/Catalog.js" as Catalog
 import "../Common/Layouts.js" as Layouts
 
 // A list's filter rules, one per row. Dropdowns apply at once, typed values after a pause or on Enter.
@@ -95,12 +96,36 @@ Column {
         return value;
     }
 
+    // genre ids are folded, a stored genre pick may not be
+    function pickKey(field, value) {
+        return field === "genre" ? Catalog.fold(value) : value;
+    }
+
+    function pickKnown(rule) {
+        return rule.field === "genre" ? PlayerService.genres.map(g => g.id) : rule.field === "library" ? PlayerService.libraries.map(l => l.id) : CatalogService.trackFormats();
+    }
+
+    // the picks as choice values: a known one by its id, one that left the catalog as stored
+    function pickShown(rule) {
+        if (!rule)
+            return [];
+        const known = pickKnown(rule);
+        const out = [];
+        for (const v of Rules.picked(rule.value)) {
+            const k = pickKey(rule.field, v);
+            const shown = known.indexOf(k) >= 0 ? k : v;
+            if (out.indexOf(shown) < 0)
+                out.push(shown);
+        }
+        return out;
+    }
+
     // what a picker offers; a pick that left the catalog stays, so it can be unticked
     function pickChoices(rule) {
         if (!rule)
             return [];
-        const known = rule.field === "genre" ? PlayerService.genres.map(g => g.id) : rule.field === "library" ? PlayerService.libraries.map(l => l.id) : CatalogService.trackFormats();
-        const gone = Rules.picked(rule.value).filter(v => known.indexOf(v) < 0);
+        const known = pickKnown(rule);
+        const gone = pickShown(rule).filter(v => known.indexOf(v) < 0);
         return known.concat(gone).map(v => ({
                     "label": pickName(rule.field, v),
                     "value": v
@@ -172,7 +197,9 @@ Column {
     function togglePick(value) {
         const rule = list[pickIndex];
         const picks = Rules.picked(rule.value);
-        const next = picks.indexOf(value) >= 0 ? picks.filter(v => v !== value) : picks.concat([value]);
+        const key = pickKey(rule.field, value);
+        const kept = picks.filter(v => pickKey(rule.field, v) !== key);
+        const next = kept.length < picks.length ? kept : picks.concat([value]);
         commit(withRule(pickIndex, withValue(rule, next.length > 0 ? next : undefined)));
     }
 
@@ -496,7 +523,7 @@ Column {
         parent: root.sheetHost
         multiple: true
         title: root.pickRule ? root.fieldName(root.pickRule.field) : ""
-        chosen: Rules.picked(root.pickRule?.value)
+        chosen: root.pickShown(root.pickRule)
         sections: [
             {
                 "title": root.pickRule ? root.opName(root.pickRule.op) : "",

@@ -28,13 +28,18 @@ Column {
     // a new server's address is checked first: "address" | "checking" | "error" | "form"
     property string stage: "address"
     property string probeMessage: ""
+    property string probeCode: ""
+    // the probe filled in the scheme; that edit isn't the user going back to the address step
+    property bool applyingProbe: false
     // what the check said of Quick Connect; undefined when it didn't say
     property var probedQuick: undefined
     property int probeTicket: 0
 
     readonly property bool editing: libraryId !== ""
     readonly property var library: editing ? PlayerService.library(libraryId) : null
-    readonly property string url: urlField.text.trim()
+    readonly property string url: urlField.text.trim().replace(/\/+$/, "")
+    // an address the daemon calls malformed can't work on a second try
+    readonly property bool canSkipCheck: probeCode !== "badAddress" && probeCode !== "credentialsInAddress"
     readonly property string user: userField.text.trim()
     readonly property string password: passwordField.text
     readonly property var quickConnect: CatalogService.quickConnect
@@ -92,6 +97,7 @@ Column {
         probeTicket++;
         stage = "address";
         probeMessage = "";
+        probeCode = "";
         probedQuick = undefined;
         method = "password";
         CatalogService.cancelQuickConnect();
@@ -111,13 +117,22 @@ Column {
                 return;
             if (r.error) {
                 self.probeMessage = Phrases.reason(r.code, r.error);
+                self.probeCode = r.code;
                 self.stage = "error";
                 return;
             }
             self.probedQuick = r.quickConnect;
+            if (r.url && r.url !== self.url)
+                self.showAddress(r.url);
             self.stage = "form";
             field.forceActiveFocus();
         });
+    }
+
+    function showAddress(address) {
+        applyingProbe = true;
+        urlField.text = address;
+        applyingProbe = false;
     }
 
     function skipCheck() {
@@ -220,7 +235,7 @@ Column {
         leftIconName: "dns"
         enabled: !root.quickBusy && !root.checking
         onTextChanged: {
-            if (!root.editing && root.stage !== "address")
+            if (!root.editing && root.stage !== "address" && !root.applyingProbe)
                 root.backToAddress();
             root.invalidateTest();
             root.edited();
@@ -313,7 +328,7 @@ Column {
         SettingsRow {
             visible: ["failed", "expired", "off"].indexOf(root.quickState) >= 0
             title: root.quickState === "expired" ? I18n.tr("The code expired", "Quick Connect state") : root.quickState === "off" ? Phrases.reason("quickConnectOff") : I18n.tr("Couldn't sign in with Quick Connect", "Quick Connect state")
-            subtitle: root.quickState === "expired" ? I18n.tr("It wasn't approved in time.", "Quick Connect state") : root.quickState === "off" ? I18n.tr("Sign in with a password instead.", "Quick Connect state") : Phrases.reason(root.quickConnect.errorCode, "")
+            subtitle: root.quickState === "expired" ? I18n.tr("It wasn't approved in time.", "Quick Connect state") : root.quickState === "off" ? I18n.tr("Sign in with a password instead.", "Quick Connect state") : Phrases.reason(root.quickConnect.errorCode, "", root.quickConnect.errorDetail)
             iconName: "error"
             iconColor: Theme.error
             searchable: false

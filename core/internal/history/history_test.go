@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Conava/dux-player/core/internal/library"
 	"github.com/Conava/dux-player/core/internal/source"
 )
 
@@ -277,6 +278,17 @@ func TestStats(t *testing.T) {
 		assert.Equal(t, 1, st.OtherGenres, "Pop is the fourth genre")
 	})
 
+	t.Run("a play counts for each of its genres", func(t *testing.T) {
+		s, now := newStore(t)
+		for i, g := range []string{"Rock; Pop", "rock", "Jazz"} {
+			require.NoError(t, s.Add(ctx, source.Track{Library: "l", ID: fmt.Sprint(i), Genre: g}, now.Add(-time.Minute)))
+		}
+		st, err := s.Stats(ctx, 1)
+		require.NoError(t, err)
+		assert.Equal(t, []GenreCount{{"rock", 2}, {"Jazz", 1}, {"Pop", 1}}, st.Genres)
+		assert.Zero(t, st.OtherGenres)
+	})
+
 	t.Run("empty history gives zero days and empty lists", func(t *testing.T) {
 		s, _ := newStore(t)
 		st, err := s.Stats(ctx, 14)
@@ -289,4 +301,68 @@ func TestStats(t *testing.T) {
 		assert.Contains(t, string(out), `"topArtists":[]`)
 		assert.Contains(t, string(out), `"genres":[]`)
 	})
+}
+
+// mergedIndex puts tracks into a library's folder, each first in an album of its
+// own, then all in one album, the way a scan merges a split album.
+func mergedIndex(t *testing.T, fragments map[string]string, merged string) *library.Store {
+	t.Helper()
+	ctx := context.Background()
+	store, err := library.Open(ctx, filepath.Join(t.TempDir(), "library.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { store.Close() })
+	require.NoError(t, store.AddLibrary(ctx, source.Library{ID: "l", Kind: "local", Name: "L", Enabled: true}))
+	scan := func(gen int64, album func(track string) string) {
+		b, err := store.Begin(ctx, "l", gen)
+		require.NoError(t, err)
+		for id := range fragments {
+			tr := library.IndexedTrack{Path: "/m/Mix/" + id + ".flac", AlbumArtists: []source.ArtistRef{{ID: "ar", Name: "Ar"}}}
+			tr.Library, tr.ID, tr.AlbumID, tr.ArtistID = "l", id, fragments[id], "ar"
+			require.NoError(t, b.PutTrack(ctx, tr, ""))
+		}
+		tracks, err := b.FolderTracks(ctx, "/m/Mix")
+		require.NoError(t, err)
+		var groups []library.AlbumGroup
+		for _, tr := range tracks {
+			groups = append(groups, library.AlbumGroup{ID: album(tr.ID), Name: "Mix", Artist: "Ar",
+				Artists: []source.ArtistRef{{ID: "ar", Name: "Ar"}}, Tracks: []library.FolderTrack{tr}})
+		}
+		_, err = b.RegroupFolder(ctx, "/m/Mix", groups)
+		require.NoError(t, err)
+		_, err = b.Finish(ctx)
+		require.NoError(t, err)
+	}
+	scan(1, func(id string) string { return fragments[id] })
+	scan(2, func(string) string { return merged })
+	return store
+}
+
+func TestPlaysRecordedUnderAFragmentCountForTheMergedAlbumAfterAScan(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "history.db"))
+	require.NoError(t, err)
+	defer s.Close()
+	fragments := map[string]string{"t1": "frag1", "t2": "frag2"}
+	for i, id := range []string{"t1", "t2", "t1"} {
+		tr := source.Track{Library: "l", ID: id, AlbumID: fragments[id], CoverID: fragments[id], Album: "Mix"}
+		require.NoError(t, s.Add(ctx, tr, time.Unix(int64(100+i), 0)))
+	}
+	other := source.Track{Library: "l", ID: "x", AlbumID: "other", Album: "Other"}
+	require.NoError(t, s.Add(ctx, other, time.Unix(50, 0)))
+
+	store := mergedIndex(t, fragments, "mix")
+	s.Moves = store.AlbumMoves
+	require.NoError(t, s.FollowMoves(ctx))
+	require.NoError(t, s.FollowMoves(ctx), "a second run changes nothing")
+
+	top, err := s.Top(ctx, source.ItemAlbum, 10, false)
+	require.NoError(t, err)
+	require.Len(t, top, 2)
+	assert.Equal(t, "mix", top[0].Album.ID)
+	assert.Equal(t, 3, top[0].Count)
+	assert.Equal(t, "mix", top[0].Album.CoverID, "a local album's cover id is its id")
+	assert.Equal(t, "other", top[1].Album.ID)
+	album := source.Album{Library: "l", ID: "mix"}
+	s.Annotate(&album)
+	assert.Equal(t, 3, album.PlayCount)
 }

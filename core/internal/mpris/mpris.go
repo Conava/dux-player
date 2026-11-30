@@ -10,6 +10,8 @@ import (
 	"math"
 	"net/url"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +30,8 @@ const (
 	ifaceRoot   = "org.mpris.MediaPlayer2"
 	ifacePlayer = "org.mpris.MediaPlayer2.Player"
 	noTrack     = dbus.ObjectPath("/org/mpris/MediaPlayer2/TrackList/NoTrack")
+	// The speed range mpv plays at.
+	minRate, maxRate = 0.5, 2.0
 	// A position this far off where steady playback would be is a seek.
 	seekSlack = 1.5
 	// cmdTimeout outlasts the player's 30 s stream lookup, so a slow server fails there with its own error.
@@ -52,8 +56,10 @@ type Config struct {
 	Player Player
 	// Cover returns a local file for the track's art, or "".
 	Cover func(ctx context.Context, t source.Track) (string, error)
-	Raise func()
-	Quit  func()
+	// SetRate changes the playback speed, which stays a saved setting.
+	SetRate func(ctx context.Context, rate float64) error
+	Raise   func()
+	Quit    func()
 }
 
 type Server struct {
@@ -71,12 +77,15 @@ type Server struct {
 	pos     float64
 	posAt   time.Time
 	playing bool
+	// rate is the speed the position moves on at; canSpeed says it can change.
+	rate     float64
+	canSpeed bool
 }
 
 // Start exports the player on conn and claims the bus name. Player
 // commands run on ctx.
 func Start(ctx context.Context, conn *dbus.Conn, cfg Config) (*Server, error) {
-	s := &Server{conn: conn, cfg: cfg, ctx: ctx, trackID: noTrack, posAt: time.Now()}
+	s := &Server{conn: conn, cfg: cfg, ctx: ctx, trackID: noTrack, posAt: time.Now(), rate: 1}
 	ro := func(v any) *prop.Prop { return &prop.Prop{Value: v, Emit: prop.EmitTrue} }
 	rw := func(v any, cb func(*prop.Change) *dbus.Error) *prop.Prop {
 		return &prop.Prop{Value: v, Writable: true, Emit: prop.EmitTrue, Callback: cb}
@@ -99,7 +108,7 @@ func Start(ctx context.Context, conn *dbus.Conn, cfg Config) (*Server, error) {
 			"Metadata":       ro(map[string]dbus.Variant{"mpris:trackid": dbus.MakeVariant(noTrack)}),
 			// Clients poll the position and follow Seeked; it changes too often to signal.
 			"Position":      &prop.Prop{Value: int64(0), Emit: prop.EmitFalse},
-			"Rate":          rw(1.0, func(c *prop.Change) *dbus.Error { return rateOne(c) }),
+			"Rate":          rw(1.0, s.setRate),
 			"MinimumRate":   ro(1.0),
 			"MaximumRate":   ro(1.0),
 			"CanGoNext":     ro(false),
@@ -174,15 +183,23 @@ func (s *Server) Update(st player.Status) {
 		s.pos, s.posAt = st.Position, time.Now()
 	}
 	s.length = st.Duration
-	seeked := s.moveTo(st.Position, st.State == player.StatePlaying, !newTrack)
-	md := metadata(s.trackID, s.track, s.length, s.artURL)
+	rate := rateOf(st.Speed)
+	s.canSpeed = st.CanChangeSpeed
+	seeked := s.moveTo(st.Position, st.State == player.StatePlaying, !newTrack, rate)
 	s.mu.Unlock()
 
 	s.set("PlaybackStatus", status)
 	s.set("LoopStatus", loopStatus(st.Repeat))
 	s.set("Shuffle", st.Shuffle)
 	s.set("Volume", st.Volume/100)
-	s.set("Metadata", md)
+	s.setFrom("Rate", func() any { return s.rate })
+	lo, hi := 1.0, 1.0
+	if st.CanChangeSpeed {
+		lo, hi = minRate, maxRate
+	}
+	s.set("MinimumRate", lo)
+	s.set("MaximumRate", hi)
+	s.setFrom("Metadata", s.metadata)
 	// Next at the end of the queue continues it.
 	s.set("CanGoNext", st.Length > 0)
 	s.set("CanGoPrevious", st.Length > 0)
@@ -205,22 +222,31 @@ func loopStatus(repeat string) string {
 	return "None"
 }
 
+// rateOf is the rate for a status speed; a status from before speed was
+// reported counts as 1.
+func rateOf(speed float64) float64 {
+	if speed <= 0 {
+		return 1
+	}
+	return speed
+}
+
 // UpdatePosition takes the player's periodic position event.
-func (s *Server) UpdatePosition(pos float64) {
+func (s *Server) UpdatePosition(pos, speed float64) {
 	s.mu.Lock()
-	seeked := s.moveTo(pos, s.playing, true)
+	seeked := s.moveTo(pos, s.playing, true, rateOf(speed))
 	s.mu.Unlock()
 	s.setPosition(pos, seeked)
 }
 
 // moveTo records a new position and says whether it is a jump rather than
-// playback moving on. Callers hold mu.
-func (s *Server) moveTo(pos float64, playing, sameTrack bool) bool {
+// playback moving on at the previous rate. Callers hold mu.
+func (s *Server) moveTo(pos float64, playing, sameTrack bool, rate float64) bool {
 	expect := s.pos
 	if s.playing {
-		expect += time.Since(s.posAt).Seconds()
+		expect += time.Since(s.posAt).Seconds() * s.rate
 	}
-	s.pos, s.posAt, s.playing = pos, time.Now(), playing
+	s.pos, s.posAt, s.playing, s.rate = pos, time.Now(), playing, rate
 	return sameTrack && math.Abs(pos-expect) > seekSlack
 }
 
@@ -250,9 +276,8 @@ func (s *Server) fetchCover(id dbus.ObjectPath, t source.Track) {
 		return
 	}
 	s.artURL = (&url.URL{Scheme: "file", Path: file}).String()
-	md := metadata(s.trackID, s.track, s.length, s.artURL)
 	s.mu.Unlock()
-	s.set("Metadata", md)
+	s.setFrom("Metadata", s.metadata)
 }
 
 // set changes a property only when it differs, so clients see few signals.
@@ -261,11 +286,30 @@ func (s *Server) fetchCover(id dbus.ObjectPath, t source.Track) {
 func (s *Server) set(name string, v any) {
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
+	s.setLocked(name, v)
+}
+
+// setFrom sets a property to what value reads from the state under mu. The
+// read and the write are one step, so a value read before a newer one is
+// never written after it.
+func (s *Server) setFrom(name string, value func() any) {
+	s.setMu.Lock()
+	defer s.setMu.Unlock()
+	s.mu.Lock()
+	v := value()
+	s.mu.Unlock()
+	s.setLocked(name, v)
+}
+
+func (s *Server) setLocked(name string, v any) {
 	if cur, err := s.props.Get(ifacePlayer, name); err == nil && reflect.DeepEqual(cur.Value(), v) {
 		return
 	}
 	s.props.SetMust(ifacePlayer, name, v)
 }
+
+// metadata is the current track's metadata. Callers hold mu.
+func (s *Server) metadata() any { return metadata(s.trackID, s.track, s.length, s.artURL) }
 
 func trackID(t *source.Track) dbus.ObjectPath {
 	if t == nil {
@@ -290,13 +334,27 @@ func metadata(id dbus.ObjectPath, t *source.Track, length float64, art string) m
 	add("xesam:artist", []string{t.Artist}, t.Artist != "")
 	add("xesam:album", t.Album, t.Album != "")
 	add("xesam:albumArtist", []string{t.AlbumArtist}, t.AlbumArtist != "")
-	add("xesam:genre", []string{t.Genre}, t.Genre != "")
+	gs := genres(t.Genre)
+	add("xesam:genre", gs, len(gs) > 0)
 	add("xesam:trackNumber", int32(t.TrackNo), t.TrackNo > 0)
 	add("xesam:discNumber", int32(t.DiscNo), t.DiscNo > 0)
 	add("xesam:userRating", float64(t.Rating)/5, t.Rating > 0)
 	add("mpris:length", int64(length*1e6), length > 0)
 	add("mpris:artUrl", art, art != "")
 	return md
+}
+
+// genres splits a genre field the way source.GenreKeys does, keeping the
+// first spelling of each genre.
+func genres(field string) []string {
+	var out, keys []string
+	for _, g := range strings.Split(field, ";") {
+		if k := source.Fold(g); k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+			out = append(out, strings.TrimSpace(g))
+		}
+	}
+	return out
 }
 
 func (s *Server) setLoop(c *prop.Change) *dbus.Error {
@@ -320,10 +378,28 @@ func (s *Server) setVolume(c *prop.Change) *dbus.Error {
 	return nil
 }
 
-func rateOne(c *prop.Change) *dbus.Error {
-	if c.Value.(float64) != 1 {
-		return prop.ErrInvalidArg
+// setRate clamps a client's rate to the speed range. A write is shown until
+// the player's status brings the speed in effect, which the goroutine below
+// also restores when the speed doesn't change.
+func (s *Server) setRate(c *prop.Change) *dbus.Error {
+	v := c.Value.(float64)
+	s.mu.Lock()
+	can := s.canSpeed
+	s.mu.Unlock()
+	if !can || s.cfg.SetRate == nil {
+		if v != 1 {
+			return prop.ErrInvalidArg
+		}
+		return nil
 	}
+	s.run("rate", func(ctx context.Context) error {
+		defer s.setFrom("Rate", func() any { return s.rate })
+		// MPRIS: a rate of 0 pauses.
+		if v == 0 {
+			return s.cfg.Player.Pause(ctx)
+		}
+		return s.cfg.SetRate(ctx, min(max(v, minRate), maxRate))
+	})
 	return nil
 }
 

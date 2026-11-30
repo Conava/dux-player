@@ -32,6 +32,96 @@ Item {
     }
     readonly property var selectedTracks: selectedIndexes.slice().sort((a, b) => a - b).map(i => tracks[i]).filter(t => t !== undefined)
 
+    // what Down and Enter in a search field reach, while this page is the one showing
+    readonly property bool shown: visible && enabled
+    onShownChanged: {
+        claim();
+        cancelOpen();
+    }
+
+    // the results are for the text as typed, not the text before the search delay
+    readonly property bool resultsCurrent: PlayerService.searchResultsCurrent
+    readonly property bool searchDone: PlayerService.searchDone
+    // Enter before the results for the typed text came; more typing drops it
+    property bool _openWhenDone: false
+    readonly property string typed: PlayerService.searchQuery
+    onTypedChanged: cancelOpen()
+    onSearchDoneChanged: {
+        if (!searchDone || !_openWhenDone)
+            return;
+        _openWhenDone = false;
+        openFirstResult();
+    }
+    Component.onCompleted: claim()
+    Component.onDestruction: {
+        if (Router.searchResults === root)
+            Router.searchResults = null;
+    }
+
+    function claim() {
+        if (shown)
+            Router.searchResults = root;
+        else if (Router.searchResults === root)
+            Router.searchResults = null;
+    }
+
+    // the first item of the first section that has one, in the page's section order
+    function _firstSection(): string {
+        return shownSections.find(s => (results[s] ?? []).length > 0) ?? "";
+    }
+
+    // false when there is nothing current to move to, so Down goes on to the field
+    function focusFirstResult(): bool {
+        if (!resultsCurrent || empty)
+            return false;
+        const index = shownSections.indexOf(_firstSection());
+        const first = (sectionRepeater.itemAt(index) as Loader)?.item as Section;
+        const item = first?.firstItem();
+        if (!item)
+            return false;
+        item.forceActiveFocus(Qt.TabFocusReason);
+        const top = item.mapToItem(flick.contentItem, 0, 0).y;
+        if (top < flick.contentY)
+            flick.contentY = Math.max(flick.originY, top - Theme.spacingL);
+        else if (top + item.height > flick.contentY + flick.height)
+            flick.contentY = top + item.height - flick.height + Theme.spacingL;
+        return true;
+    }
+
+    // Enter in a search field: the first result now, or once the search for the typed text is done
+    function acceptFirstResult() {
+        if (resultsCurrent && !empty)
+            openFirstResult();
+        else if (!searchDone)
+            _openWhenDone = true;
+    }
+
+    function cancelOpen() {
+        _openWhenDone = false;
+    }
+
+    // opens it as a click on it would
+    function openFirstResult() {
+        const type = _firstSection();
+        const first = (results[type] ?? [])[0];
+        switch (type) {
+        case "":
+            return;
+        case "artists":
+            Router.go("artist", first.id);
+            return;
+        case "albums":
+            Router.openItem("album", first);
+            return;
+        case "playlists":
+            Router.openItem("playlist", first);
+            return;
+        }
+        PlayerService.playTracks(PlayerService.refsOf(tracks), 0, {
+            "type": "search"
+        });
+    }
+
     // new results are a new list
     onTracksChanged: clearSelection()
 
@@ -73,6 +163,15 @@ Item {
         owner: root
         active: root.selecting
         onEscaped: root.clearSelection()
+    }
+
+    // a results section: its title and a group of items
+    component Section: Column {
+        property Repeater items: null
+
+        function firstItem(): Item {
+            return items?.itemAt(0) ?? null;
+        }
     }
 
     component SectionTitle: StyledText {
@@ -173,6 +272,7 @@ Item {
             }
 
             Repeater {
+                id: sectionRepeater
                 model: root.shownSections
 
                 Loader {
@@ -198,7 +298,8 @@ Item {
     Component {
         id: artistsSection
 
-        Column {
+        Section {
+            items: artistsItems
             spacing: PlayerMetrics.sectionSpacing
 
             SectionTitle {
@@ -210,6 +311,7 @@ Item {
                 spacing: Theme.spacingS
 
                 Repeater {
+                    id: artistsItems
                     model: root.results.artists
 
                     // a chip with the artist's round picture in place of the icon
@@ -263,7 +365,8 @@ Item {
     Component {
         id: albumsSection
 
-        Column {
+        Section {
+            items: albumsItems
             spacing: PlayerMetrics.sectionSpacing
 
             SectionTitle {
@@ -274,6 +377,7 @@ Item {
                 width: parent.width
 
                 Repeater {
+                    id: albumsItems
                     model: root.results.albums
 
                     MediaTile {
@@ -290,7 +394,8 @@ Item {
     Component {
         id: playlistsSection
 
-        Column {
+        Section {
+            items: playlistsItems
             spacing: PlayerMetrics.sectionSpacing
 
             SectionTitle {
@@ -301,6 +406,7 @@ Item {
                 width: parent.width
 
                 Repeater {
+                    id: playlistsItems
                     model: root.results.playlists
 
                     MediaTile {
@@ -317,7 +423,8 @@ Item {
     Component {
         id: tracksSection
 
-        Column {
+        Section {
+            items: tracksItems
             spacing: PlayerMetrics.sectionSpacing
 
             SectionTitle {
@@ -329,6 +436,7 @@ Item {
                 spacing: Theme.groupedListGap
 
                 Repeater {
+                    id: tracksItems
                     model: root.tracks
 
                     TrackRow {

@@ -13,6 +13,8 @@ DListItem {
     readonly property bool isSettingsEntry: true
     property string badge: ""
     property string summary: ""
+    // shown instead of the summary, in the summary's colour
+    property string note: ""
     property string warning: ""
     property Component preview: null
     // the size the preview is laid out at before scaling down
@@ -23,7 +25,7 @@ DListItem {
     surfaceColor: SettingsMetrics.rowColor
     implicitHeight: content.height + SettingsMetrics.rowPaddingV * 2
     Accessible.name: title
-    Accessible.description: warning !== "" ? warning : summary
+    Accessible.description: warning !== "" ? warning : (note !== "" ? note : summary)
 
     Column {
         id: content
@@ -71,7 +73,7 @@ DListItem {
 
                 StyledText {
                     width: parent.width
-                    text: root.warning !== "" ? root.warning : root.summary
+                    text: root.warning !== "" ? root.warning : (root.note !== "" ? root.note : root.summary)
                     font.pixelSize: Theme.fontSizeSmall
                     color: root.warning !== "" ? Theme.error : root.supportingContentColor
                     wrapMode: Text.WordWrap

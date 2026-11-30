@@ -197,7 +197,7 @@ Singleton {
         }
     }
 
-    // callback(result) gets the result, or {error, code} with a plain-English message
+    // callback(result) gets the result, or {error, code, detail} with a plain-English message
     function call(method, params, callback) {
         const done = response => {
             if (response.error && response.code !== "daemonOffline")
@@ -206,7 +206,8 @@ Singleton {
                 return;
             callback(response.error ? {
                 "error": response.error,
-                "code": response.code ?? ""
+                "code": response.code ?? "",
+                "detail": response.detail ?? ""
             } : response.result ?? {});
         };
         if (!connected) {

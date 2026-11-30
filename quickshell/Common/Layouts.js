@@ -105,7 +105,7 @@ const itemCatalog = dict({
     },
     "queue": {
         "trailing": ["addedByYou", "duration", "addToPlaylist", "remove", "more"],
-        "menu": ["playAfter", "stopAfter", "playNext", "addToQueue", "addToPlaylist", "favorite", "goToAlbum", "goToArtist", "details", "keepTrack", "removeFromQueue"],
+        "menu": ["playAfter", "stopAfter", "addToQueue", "addToPlaylist", "favorite", "goToAlbum", "goToArtist", "details", "keepTrack", "removeFromQueue"],
         "trailingDefault": ["addedByYou", "remove", "more"],
         "hoverDefault": [],
         "menuDefault": ["playAfter", "stopAfter", "addToPlaylist", "favorite", "divider", "goToAlbum", "goToArtist", "details", "keepTrack", "divider", "removeFromQueue"]
@@ -199,7 +199,7 @@ const kinds = dict({
         "type": "tracks",
         "multi": true,
         "defaults": {
-            "lines": [],
+            "lines": ["artist"],
             "group": "disc"
         }
     },
@@ -675,12 +675,30 @@ function cleanSurface(id, stored) {
     return out;
 }
 
+// actions a type had once; a stored layout loses them when read. The queue's playNext added a copy of the entry
+// and read the same as playAfter, which moves it.
+const retiredActions = dict({
+    "queue": ["playNext"]
+});
+
+function withoutRetired(type, zones) {
+    const retired = retiredActions[type];
+    if (!retired)
+        return zones;
+    const out = Object.assign({}, zones);
+    for (const z of Object.keys(out)) {
+        if (Array.isArray(out[z]))
+            out[z] = out[z].filter(x => !(isObject(x) && retired.indexOf(x.type) >= 0));
+    }
+    return out;
+}
+
 function cleanItem(type, stored) {
     const defaults = defaultItem(type);
     if (!defaults)
         return null;
     const given = isObject(stored) ? stored : {};
-    const storedZones = isObject(given.zones) ? given.zones : {};
+    const storedZones = withoutRetired(type, isObject(given.zones) ? given.zones : {});
     const same = given.contextSameAsMenu !== false;
     const seen = [];
     const out = {
@@ -869,6 +887,15 @@ function upgradeFilters(kind, stored) {
 function columnSort(o, line) {
     const sort = o.lineOptions?.[line]?.sort;
     return typeof sort === "string" && !(isCustomLine(sort) && (o.lines ?? []).indexOf(sort) < 0) ? sort : line;
+}
+
+// the keys the sort menu of a list without a header offers, once each: the number column's, the custom columns,
+// then the built-in ones with the title column's own sort; the current key stays listed
+function sortKeys(o, orderKey, builtin, current) {
+    const keys = (orderKey !== "" ? [orderKey] : []).concat((o.lines ?? []).filter(isCustomLine).map(line => columnSort(o, line)), builtin.map(key => key === "title" ? columnSort(o, "title") : key));
+    if (current !== "")
+        keys.push(current);
+    return keys.filter((key, i) => keys.indexOf(key) === i);
 }
 
 function columnSize(o, line) {

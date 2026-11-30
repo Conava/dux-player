@@ -245,7 +245,7 @@ Singleton {
                 break;
             case "added":
                 if (item.added > 0)
-                    parts.push(new Date(item.added * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat));
+                    parts.push(Phrases.shortDate(new Date(item.added * 1000)));
                 break;
             case "year":
                 if (item.year)
@@ -277,6 +277,24 @@ Singleton {
             }
         }
         return parts.join(" \u00b7 ");
+    }
+
+    // What a row shows for the sort it is in, in place of a header: "" when the title, length or order says it already.
+    function sortValue(item, key, lineOptions) {
+        switch (key) {
+        case "":
+        case "title":
+        case "duration":
+        case "library":
+        case "position":
+        case "random":
+            return "";
+        case "lastPlayed":
+            return item.lastPlayed > 0 ? Phrases.shortDate(new Date(item.lastPlayed * 1000)) : "";
+        case "albumArtist":
+            return item.albumArtist ?? "";
+        }
+        return infoText(item, [key], lineOptions);
     }
 
     // Track list columns for the wide layout from a page's options, computed once by the list for the header and
@@ -753,6 +771,8 @@ Singleton {
             return pageLabel("history");
         case "search":
             return I18n.tr("Search results", "playback context label");
+        case "adhoc":
+            return context.name ?? "";
         }
         return typeLabel("tracks");
     }
@@ -904,7 +924,9 @@ Singleton {
 
     // drops a pinned item's entry for good (a deleted playlist, a removed entry)
     function removeEntry(kind, target) {
-        setNavigation(navigation.filter(e => !(e.kind === kind && e.target === target)));
+        const kept = navigation.filter(e => !(e.kind === kind && e.target === target));
+        if (kept.length !== navigation.length)
+            setNavigation(kept);
     }
 
     function renameEntry(key, label) {
@@ -1289,7 +1311,7 @@ Singleton {
         case "playNext":
             return I18n.tr("Play next", "track row action");
         case "playAfter":
-            return I18n.tr("Play after this one", "queue row action");
+            return I18n.tr("Play next", "track row action");
         case "stopAfter":
             return I18n.tr("Stop after this track", "queue row action");
         case "addToQueue":

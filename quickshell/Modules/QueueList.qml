@@ -18,6 +18,8 @@ Item {
     readonly property var items: PlayerService.queue
     // where the queue plays from, a link while the header shows
     readonly property string sourceLabel: PlayerService.playContext?.type ? UiConfig.contextLabel(PlayerService.playContext) : ""
+    // an ad hoc queue (CLI, Open with) has no page to open
+    readonly property bool sourceLinked: PlayerService.playContext?.type !== "adhoc"
     readonly property int upNext: Math.max(0, items.length - 1 - PlayerService.queueIndex)
     readonly property bool headerShown: UiConfig.queueHeaderOn && !selecting && !editing
     // the full view's tabs, loaded at the start of the heading row in place of the title
@@ -123,6 +125,18 @@ Item {
         }
         anchorQid = qid;
         selectedQids = selectedSet[qid] ? selectedQids.filter(q => q !== qid) : selectedQids.concat([qid]);
+    }
+
+    // Clear keeps the playing entry; Undo puts the rest back around it.
+    function clearQueue() {
+        if (items.length < 2)
+            return;
+        // taken on confirm: the track can change while the dialog is open
+        Router.askRemove(I18n.tr("Clear the queue?", "clear the queue confirmation title"), "", () => {
+            const snap = PlayerService.queueSnapshot();
+            PlayerService.queueClear();
+            Router.offerUndo(I18n.tr("Queue cleared", "toast after clearing the queue"), () => PlayerService.queueRestore(snap));
+        }, I18n.tr("Clear", "button that empties a list"));
     }
 
     // Several entries go as one removal with one Undo, which puts each back at its place.
@@ -302,6 +316,7 @@ Item {
                     text: root.sourceLabel
                     Accessible.name: I18n.tr("Playing from", "now playing: label before where the queue came from") + " " + text
                     onActivated: Router.openContext(PlayerService.playContext)
+                    linked: root.sourceLinked
                     color: Theme.surfaceText
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Theme.fontWeightMedium
@@ -357,7 +372,7 @@ Item {
                     backgroundColor: "transparent"
                     textColor: Theme.primary
                     enabled: root.items.length > 1
-                    onClicked: PlayerService.queueClear()
+                    onClicked: root.clearQueue()
                 }
             }
         }
@@ -377,7 +392,7 @@ Item {
                 backgroundColor: Theme.secondaryContainer
                 textColor: Theme.onSecondaryContainer
                 enabled: root.items.length > 1
-                onClicked: PlayerService.queueClear()
+                onClicked: root.clearQueue()
             }
 
             DActionButton {

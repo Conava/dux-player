@@ -51,6 +51,7 @@ Rectangle {
 
             StyledText {
                 width: parent.width
+                visible: UiConfig.contextLabel(PlayerService.playContext) !== ""
                 text: PlayerService.queueEdited ? I18n.tr("%1 · edited queue", "continue listening context, the queue was changed with play next or reordering").arg(UiConfig.contextLabel(PlayerService.playContext)) : UiConfig.contextLabel(PlayerService.playContext)
                 font.pixelSize: Theme.fontSizeSmall
                 font.weight: Theme.fontWeightMedium

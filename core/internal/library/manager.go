@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	mathrand "math/rand/v2"
 	"net"
 	"net/url"
@@ -53,6 +54,22 @@ type Reason struct{ Code, Message string }
 // Error makes a Reason an error that IPC replies with its code.
 func (r Reason) Error() string { return r.Message }
 
+// Detailed is a Reason about one thing the UI names, such as a folder or a
+// library.
+type Detailed struct {
+	Reason
+	Detail string
+}
+
+// As lets errors.As find the Reason in a Detailed.
+func (d Detailed) As(target any) bool {
+	r, ok := target.(*Reason)
+	if ok {
+		*r = d.Reason
+	}
+	return ok
+}
+
 // Codes of Reason.
 const (
 	CodeServerUnreachable  = "serverUnreachable"
@@ -67,6 +84,16 @@ const (
 	CodeSignInExpired = "signInExpired"
 	// CodeNeedsMPV is a track in a format the built-in player can't play.
 	CodeNeedsMPV = player.CodeNeedsMPV
+	// CodeNotFound is an item a library doesn't have.
+	CodeNotFound = "notFound"
+)
+
+// Codes of a refused libraries.add or libraries.update; the detail names the
+// folder or the library in the way.
+const (
+	CodeFolderNotFound  = "folderNotFound"
+	CodeFolderInLibrary = "folderInLibrary"
+	CodeServerAdded     = "serverAdded"
 )
 
 // Codes of a failed libraries.test (and serverUnreachable).
@@ -509,12 +536,23 @@ func (m *Manager) AddWithID(ctx context.Context, id, kind, name string, config m
 		return source.Library{}, fmt.Errorf("unknown library kind %q (known: %s)", kind, strings.Join(m.Kinds(), ", "))
 	}
 	name = source.Clean(name)
+	if address, ok := config["url"].(string); ok {
+		config = maps.Clone(config)
+		config["url"] = strings.TrimRight(address, "/")
+		// A name made from the address loses its slash with it.
+		if short := strings.TrimRight(name, "/"); short != name && strings.HasSuffix(config["url"].(string), short) {
+			name = short
+		}
+	}
 	if name == "" {
 		return source.Library{}, errors.New("a library needs a name")
 	}
 	lib := source.Library{ID: id, Kind: kind, Name: name, Enabled: true, Config: config}
 	if config["auth"] == authQuickConnect && secrets["token"] == "" {
 		return source.Library{}, errNoQuickConnectSession
+	}
+	if err := m.checkConflicts(ctx, id, nil, config); err != nil {
+		return source.Library{}, err
 	}
 	for k, v := range secrets {
 		if err := m.env.Secrets.Set(lib.ID, k, v); err != nil {
@@ -535,6 +573,54 @@ func (m *Manager) AddWithID(ctx context.Context, id, kind, name string, config m
 	m.build(lib)
 	m.startCatalogCheck(lib)
 	return lib, nil
+}
+
+// checkConflicts refuses a library config whose new folders don't exist or
+// lie in another library's folder, or whose server account another library
+// already has. before is the config being edited, nil for a new library;
+// what it already had isn't checked again.
+func (m *Manager) checkConflicts(ctx context.Context, id string, before, config map[string]any) error {
+	libs, err := m.store.Libraries(ctx)
+	if err != nil {
+		return err
+	}
+	libs = slices.DeleteFunc(libs, func(l source.Library) bool { return l.ID == id })
+	had := source.ConfigFolders(before)
+	for _, folder := range source.ConfigFolders(config) {
+		if slices.Contains(had, folder) {
+			continue
+		}
+		if st, err := os.Stat(folder); err != nil || !st.IsDir() {
+			return Detailed{Reason{CodeFolderNotFound, "Folder not found: " + folder}, folder}
+		}
+		for _, lib := range libs {
+			for _, root := range source.ConfigFolders(lib.Config) {
+				if source.InFolder(folder, root) {
+					return Detailed{Reason{CodeFolderInLibrary, "Already in " + lib.Name}, lib.Name}
+				}
+			}
+		}
+	}
+	key, user := serverAccount(config)
+	if key == "" || user == "" {
+		return nil
+	}
+	if oldKey, oldUser := serverAccount(before); oldKey == key && strings.EqualFold(oldUser, user) {
+		return nil
+	}
+	for _, lib := range libs {
+		if k, u := serverAccount(lib.Config); k == key && strings.EqualFold(u, user) {
+			return Detailed{Reason{CodeServerAdded, "Already added as " + lib.Name}, lib.Name}
+		}
+	}
+	return nil
+}
+
+// serverAccount is a config's server, as ServerKey, and user name.
+func serverAccount(config map[string]any) (key, user string) {
+	address, _ := config["url"].(string)
+	user, _ = config["username"].(string)
+	return source.ServerKey(address), user
 }
 
 // dropSecrets undoes a half-added library's credentials; a failure leaves them in the keyring.
@@ -1138,6 +1224,7 @@ func (m *Manager) Update(ctx context.Context, id, name string, config map[string
 	if lib.Config == nil {
 		lib.Config = map[string]any{}
 	}
+	before := maps.Clone(lib.Config)
 	oldURL, _ := lib.Config["url"].(string)
 	oldAuth, _ := lib.Config["auth"].(string)
 	oldUser, _ := lib.Config["username"].(string)
@@ -1147,6 +1234,9 @@ func (m *Manager) Update(ctx context.Context, id, name string, config map[string
 			continue
 		}
 		lib.Config[k] = v
+	}
+	if err := m.checkConflicts(ctx, id, before, lib.Config); err != nil {
+		return lib, err
 	}
 	// The stored password must not follow the library to another server. One
 	// given empty counts: an account may have none.
@@ -1280,9 +1370,42 @@ func (m *Manager) Test(ctx context.Context, kind string, config map[string]any, 
 	return info, nil
 }
 
+// AddressProbe is what ProbeAddress learned, with the address that answered
+// when the one given had no scheme.
+type AddressProbe struct {
+	source.ProbeResult
+	URL string `json:"url,omitempty"`
+}
+
 // ProbeAddress checks a server address before any sign-in exists. The placeholder
 // user only satisfies the factories; Probe never sends it.
-func (m *Manager) ProbeAddress(ctx context.Context, kind, addr string) (source.ProbeResult, error) {
+func (m *Manager) ProbeAddress(ctx context.Context, kind, addr string) (AddressProbe, error) {
+	addr = strings.TrimSpace(addr)
+	if addr == "" || strings.Contains(addr, "://") {
+		res, err := m.probeAddress(ctx, kind, addr)
+		return AddressProbe{ProbeResult: res}, err
+	}
+	// Servers print their address without a scheme ("192.168.1.10:4533").
+	secure, plain := "https://"+addr, "http://"+addr
+	res, err := m.probeAddress(ctx, kind, secure)
+	if err == nil {
+		return AddressProbe{ProbeResult: res, URL: secure}, nil
+	}
+	res2, err2 := m.probeAddress(ctx, kind, plain)
+	if err2 == nil || !reachedServer(err) && reachedServer(err2) {
+		return AddressProbe{ProbeResult: res2, URL: plain}, err2
+	}
+	return AddressProbe{ProbeResult: res, URL: secure}, err
+}
+
+// reachedServer says whether a failed probe got an answer from a server, so
+// its error says more than one that never connected.
+func reachedServer(err error) bool {
+	var r Reason
+	return errors.As(err, &r) && r.Code != CodeServerUnreachable && r.Code != CodeTestFailed
+}
+
+func (m *Manager) probeAddress(ctx context.Context, kind, addr string) (source.ProbeResult, error) {
 	if _, ok := m.registry[kind]; !ok {
 		return source.ProbeResult{}, fmt.Errorf("unknown library kind %q (known: %s)", kind, strings.Join(m.Kinds(), ", "))
 	}
@@ -1629,9 +1752,19 @@ func (m *Manager) scan(ctx context.Context, id string, manual bool, progress fun
 	}()
 	if cs, ok := src.(source.CatalogSync); ok {
 		stats, err := m.runWalk(ctx, id, src, cs, manual, progress)
-		// The ping makes it a refused library, which nothing asks again.
-		if errors.Is(err, source.ErrSignInRefused) {
+		switch {
+		case errors.Is(err, source.ErrSignInRefused):
+			// The ping makes it a refused library, which nothing asks again.
 			m.retry(ctx, id)
+		case err != nil && testFailure(err).Code == CodeServerUnreachable:
+			// The ping marks it down, so it shows as unreachable with Try again.
+			m.retry(ctx, id)
+			m.mu.RLock()
+			down := m.down[id]
+			m.mu.RUnlock()
+			if down {
+				err = fmt.Errorf("%w: %w", unreachable, err)
+			}
 		}
 		return stats, err
 	}

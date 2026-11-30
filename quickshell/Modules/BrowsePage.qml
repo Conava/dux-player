@@ -453,6 +453,10 @@ Item {
     }
 
     component Header: Column {
+        id: pageHeader
+        // the list under this header, for its sort button; none on pages without one
+        property TrackList sortList: null
+        readonly property bool shuffleShown: root.type === "tracks" && root.items.length > 0 && !root.editing && root.options.shuffleButton !== false
         width: parent?.width ?? 0
         spacing: Theme.spacingS
         bottomPadding: Theme.spacingM
@@ -623,11 +627,16 @@ Item {
             }
         }
 
-        DButton {
-            visible: root.type === "tracks" && root.items.length > 0 && !root.editing && root.options.shuffleButton !== false
-            text: I18n.tr("Shuffle all", "tracks page action")
-            iconName: "shuffle"
-            onClicked: PlayerService.shuffleTracks(root.items, root.playContext, root.filtered)
+        TrackListHeaderRow {
+            list: pageHeader.sortList
+            visible: pageHeader.shuffleShown || (pageHeader.sortList?.sortMenu ?? false)
+
+            DButton {
+                visible: pageHeader.shuffleShown
+                text: I18n.tr("Shuffle all", "tracks page action")
+                iconName: "shuffle"
+                onClicked: PlayerService.shuffleTracks(root.items, root.playContext, root.filtered)
+            }
         }
 
         EmptyState {
@@ -710,6 +719,7 @@ Item {
         id: tracksComponent
 
         TrackList {
+            id: browseList
             tracks: root.items
             context: root.playContext
             lines: root.options.lines
@@ -724,7 +734,9 @@ Item {
             showArt: !ranked
             playsOne: root.savedView !== null && root.options.click === "one"
             header: Component {
-                Header {}
+                Header {
+                    sortList: browseList
+                }
             }
             onSortRequested: key => root.sortBy(key)
             onColumnsResized: sizes => UiConfig.setColumnSizes(sizes, root.context.kind, root.pageItem, root.savedView, root.editing && Router.editScope === 1 && (root.context.scope?.[0] ?? "") !== "")

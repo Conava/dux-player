@@ -147,6 +147,8 @@ Singleton {
     readonly property real columnNumberWidth: Theme.iconButtonSize
     readonly property real columnTimeWidth: Theme.buttonMinWidth + Theme.spacingXL
     readonly property real columnLibraryWidth: 140
+    // the most of a narrow row's title line the sort value takes
+    readonly property real sortValueShare: 0.4
     // a track row narrower than this drops favorite, rating, library, cloud and duration from its end: they would leave the title under 170
     readonly property real fullRowWidth: 480
     readonly property real columnGenreWidth: 120

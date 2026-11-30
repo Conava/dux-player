@@ -139,8 +139,8 @@ func TestMpris(t *testing.T) {
 	id := md["mpris:trackid"].Value().(dbus.ObjectPath)
 
 	// Steady progress is not a seek; a jump is.
-	srv.UpdatePosition(10.5)
-	srv.UpdatePosition(120)
+	srv.UpdatePosition(10.5, 1)
+	srv.UpdatePosition(120, 1)
 	select {
 	case sig := <-signals:
 		assert.Equal(t, int64(120e6), sig.Body[0])
@@ -163,4 +163,120 @@ func TestMpris(t *testing.T) {
 	}
 	assert.False(t, fp.has("seek=40"), "stale track id")
 	assert.False(t, fp.has("seek=300"), "past the end")
+}
+
+func TestSeekedFollowsRate(t *testing.T) {
+	cases := []struct {
+		name   string
+		rate   float64
+		to     float64
+		seeked bool
+	}{
+		{"steady at 1.5x", 1.5, 25, false},
+		{"5 s off at 1.5x", 1.5, 20, true},
+		{"steady at 2x", 2, 30, false},
+		{"1x would call 2x steady a seek", 1, 30, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := &Server{rate: c.rate, pos: 10, posAt: time.Now().Add(-10 * time.Second), playing: true}
+			assert.Equal(t, c.seeked, s.moveTo(c.to, true, true, c.rate))
+		})
+	}
+}
+
+func TestRateFollowsSpeedAndWritesGoThrough(t *testing.T) {
+	addr := privateBus(t)
+	fp := &fakePlayer{}
+	var mu sync.Mutex
+	var rates []float64
+	srv, err := Start(context.Background(), connect(t, addr), Config{Player: fp, SetRate: func(_ context.Context, r float64) error {
+		mu.Lock()
+		defer mu.Unlock()
+		rates = append(rates, r)
+		return nil
+	}})
+	require.NoError(t, err)
+	obj := connect(t, addr).Object(BusName, path)
+	get := func(name string) any {
+		v, err := obj.GetProperty(ifacePlayer + "." + name)
+		require.NoError(t, err)
+		return v.Value()
+	}
+	setRate := func(v float64) error { return obj.SetProperty(ifacePlayer+".Rate", dbus.MakeVariant(v)) }
+
+	srv.Update(player.Status{State: player.StatePlaying, Speed: 1.5, CanChangeSpeed: true})
+	assert.Equal(t, 1.5, get("Rate"))
+	assert.Equal(t, 0.5, get("MinimumRate"))
+	assert.Equal(t, 2.0, get("MaximumRate"))
+
+	require.NoError(t, setRate(3))
+	require.NoError(t, setRate(1.5))
+	require.NoError(t, setRate(0))
+	assert.Eventually(t, func() bool { return fp.has("pause") }, time.Second, 5*time.Millisecond)
+	assert.Eventually(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(rates) == 2 }, time.Second, 5*time.Millisecond)
+	mu.Lock()
+	assert.Equal(t, []float64{2, 1.5}, rates)
+	mu.Unlock()
+	assert.Eventually(t, func() bool { return get("Rate") == 1.5 }, time.Second, 5*time.Millisecond, "a write is replaced by the speed in effect")
+
+	srv.Update(player.Status{State: player.StatePlaying, Speed: 1, CanChangeSpeed: false})
+	assert.Equal(t, 1.0, get("MinimumRate"))
+	assert.Equal(t, 1.0, get("MaximumRate"))
+	assert.Error(t, setRate(1.5))
+	assert.NoError(t, setRate(1))
+}
+
+// The write-back of a client's rate must not replace a speed the player
+// reported while it was on its way.
+func TestARateWriteBackNeverUndoesANewerSpeed(t *testing.T) {
+	addr := privateBus(t)
+	entered := make(chan struct{})
+	var srv *Server
+	srv, err := Start(context.Background(), connect(t, addr), Config{Player: &fakePlayer{}, SetRate: func(context.Context, float64) error {
+		srv.setMu.Lock()
+		close(entered)
+		return nil
+	}})
+	require.NoError(t, err)
+	obj := connect(t, addr).Object(BusName, path)
+	get := func() any {
+		v, err := obj.GetProperty(ifacePlayer + ".Rate")
+		require.NoError(t, err)
+		return v.Value()
+	}
+	srv.Update(player.Status{State: player.StatePlaying, Speed: 1.5, CanChangeSpeed: true})
+
+	require.NoError(t, obj.SetProperty(ifacePlayer+".Rate", dbus.MakeVariant(1.25)))
+	<-entered
+	// Long enough for the write-back to read the speed it would restore.
+	time.Sleep(50 * time.Millisecond)
+	srv.mu.Lock()
+	srv.rate = 2
+	srv.mu.Unlock()
+	srv.props.SetMust(ifacePlayer, "Rate", 2.0)
+	srv.setMu.Unlock()
+
+	for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		require.Equal(t, 2.0, get())
+	}
+}
+
+func TestGenreSendsOneValuePerGenre(t *testing.T) {
+	for _, tt := range []struct {
+		field string
+		want  any
+	}{
+		{"Rock; Pop", []string{"Rock", "Pop"}},
+		{"R&B/Soul", []string{"R&B/Soul"}},
+		{"Rock; rock ;Électro", []string{"Rock", "Électro"}},
+		{" ; ", nil},
+	} {
+		v, ok := metadata(noTrack, &source.Track{Genre: tt.field}, 0, "")["xesam:genre"]
+		if tt.want == nil {
+			assert.False(t, ok, tt.field)
+			continue
+		}
+		assert.Equal(t, tt.want, v.Value(), tt.field)
+	}
 }

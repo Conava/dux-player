@@ -92,6 +92,9 @@ Item {
     }
 
     component Header: Column {
+        id: header
+        // the list under this header, for its sort button
+        property TrackList sortList: null
         width: parent?.width ?? 0
         spacing: PlayerMetrics.sectionSpacing
         bottomPadding: PlayerMetrics.sectionSpacing
@@ -170,28 +173,33 @@ Item {
                 color: Theme.surfaceVariantText
             }
 
-            PlayButtons {
+            TrackListHeaderRow {
+                list: header.sortList
                 topPadding: Theme.spacingS
-                note: download.blocker
-                enabled: root.tracks.length > 0
-                onPlay: shuffle => {
-                    // a search plays what it found
-                    const ctx = {
-                        "type": "playlist",
-                        "id": root.playlist.id
-                    };
-                    if (root.filtering && shuffle)
-                        PlayerService.shuffleTracks(root.shownTracks, ctx, true);
-                    else if (root.filtering)
-                        PlayerService.playTracks(root.shownTracks, 0, ctx);
-                    else
-                        PlayerService.playPlaylist(root.playlist.id, shuffle);
-                }
+                buttonHeight: Theme.buttonHeightM
 
-                DownloadButton {
-                    id: download
-                    kind: "playlist"
-                    item: root.playlist
+                PlayButtons {
+                    note: download.blocker
+                    enabled: root.tracks.length > 0
+                    onPlay: shuffle => {
+                        // a search plays what it found
+                        const ctx = {
+                            "type": "playlist",
+                            "id": root.playlist.id
+                        };
+                        if (root.filtering && shuffle)
+                            PlayerService.shuffleTracks(root.shownTracks, ctx, true);
+                        else if (root.filtering)
+                            PlayerService.playTracks(root.shownTracks, 0, ctx);
+                        else
+                            PlayerService.playPlaylist(root.playlist.id, shuffle);
+                    }
+
+                    DownloadButton {
+                        id: download
+                        kind: "playlist"
+                        item: root.playlist
+                    }
                 }
             }
         }
@@ -250,7 +258,9 @@ Item {
         onSortRequested: key => root.sortBy(key)
         onColumnsResized: sizes => UiConfig.setColumnSizes(sizes, "playlist", root.playlistId, null, root.editing && Router.editScope === 1)
         header: Component {
-            Header {}
+            Header {
+                sortList: trackList
+            }
         }
     }
 

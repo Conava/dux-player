@@ -35,6 +35,7 @@ typing||^quickshell/Modules/(PageHeader|SearchBox|ScopedSearch|TrackList|BrowseP
 corners||^quickshell/Modules/Settings/|^quickshell/scripts/settings_index\.py$
 cursors||^quickshell/Modules/(MainWindow|Snackbar|SelectionBar|EscapeLayer|FloatingPlayer|NowPlayingSide)\.qml$|^quickshell/Widgets/DArtShape\.qml$
 columns||^quickshell/Modules/TrackList\.qml$|^quickshell/Common/(ColumnDrag|Layouts)\.js$
+narrowsort||^quickshell/Modules/(TrackList|TrackRow|TrackSortButton|TrackListHeaderRow|RowEnd|BrowsePage|PlaylistPage)\.qml$|^quickshell/Common/(Layouts\.js|UiConfig\.qml)$
 home||^quickshell/Modules/(HomePage|Shelf)\.qml$
 menus||^quickshell/Modules/(MediaTile|MediaMenu|MediaRow)\.qml$|^quickshell/Widgets/DMenu\.qml$
 startup||^quickshell/Modules/Router\.qml$|^quickshell/Modules/Settings/PagesSettings\.qml$|^quickshell/Common/UiConfig\.qml$

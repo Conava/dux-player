@@ -241,10 +241,14 @@ type Status struct {
 	CanCrossfade bool   `json:"canCrossfade"`
 	// CanRoute is false on the built-in player: the equalizer and several
 	// outputs are PipeWire sinks that only mpv can reach.
-	CanRoute       bool   `json:"canRoute"`
-	CanChangeSpeed bool   `json:"canChangeSpeed"`
-	Seekable       bool   `json:"seekable"`
-	Error          string `json:"error,omitempty"`
+	CanRoute       bool `json:"canRoute"`
+	CanChangeSpeed bool `json:"canChangeSpeed"`
+	// Speed is what playback runs at: 1 on the built-in player.
+	Speed float64 `json:"speed"`
+	// VolumeMax is the top of the volume range: 100, or 130 with boost.
+	VolumeMax float64 `json:"volumeMax"`
+	Seekable  bool    `json:"seekable"`
+	Error     string  `json:"error,omitempty"`
 }
 
 // Played is a TopicPlayed event.
@@ -1885,6 +1889,18 @@ func (p *Player) Enqueue(ctx context.Context, tracks []source.Track, next bool) 
 	})
 }
 
+// Insert puts tracks at queue index at, clamped; the current track keeps
+// playing.
+func (p *Player) Insert(ctx context.Context, tracks []source.Track, at int) error {
+	return p.do(ctx, func(ctx context.Context) error {
+		p.queue.Insert(tracks, at)
+		p.syncNext(ctx)
+		p.publishQueue()
+		p.publishStatus()
+		return nil
+	})
+}
+
 func (p *Player) Remove(ctx context.Context, index int) error {
 	return p.doPlay(ctx, func(ctx context.Context) error {
 		wasCurrent, err := p.queue.Remove(index)
@@ -2122,6 +2138,8 @@ func (p *Player) status() Status {
 		CanCrossfade:   !p.builtin(),
 		CanRoute:       !p.builtin(),
 		CanChangeSpeed: !p.builtin(),
+		Speed:          p.speed(),
+		VolumeMax:      p.opts.VolumeMax,
 		Seekable:       !p.noSeek || p.remote != nil,
 	}
 	if p.system() {

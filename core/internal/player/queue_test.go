@@ -94,6 +94,34 @@ func TestQueueEdits(t *testing.T) {
 			current: "b",
 		},
 		{
+			name:    "insert before current keeps current",
+			start:   1,
+			edit:    func(q *Queue) error { q.Insert(tracks("x", "y"), 0); return nil },
+			want:    []string{"x", "y", "a", "b", "c"},
+			current: "b",
+		},
+		{
+			name:    "insert right after current",
+			start:   1,
+			edit:    func(q *Queue) error { q.Insert(tracks("x"), 2); return nil },
+			want:    []string{"a", "b", "x", "c"},
+			current: "b",
+		},
+		{
+			name:    "insert past the end appends",
+			start:   2,
+			edit:    func(q *Queue) error { q.Insert(tracks("x"), 9); return nil },
+			want:    []string{"a", "b", "c", "x"},
+			current: "c",
+		},
+		{
+			name:    "insert below zero goes first",
+			start:   0,
+			edit:    func(q *Queue) error { q.Insert(tracks("x"), -2); return nil },
+			want:    []string{"x", "a", "b", "c"},
+			current: "a",
+		},
+		{
 			name:    "move across current keeps current",
 			start:   1,
 			edit:    func(q *Queue) error { return q.Move(2, 0) },
@@ -515,4 +543,18 @@ func TestQueuePlayNextOrder(t *testing.T) {
 			assert.Equal(t, tt.cur, current(q))
 		})
 	}
+}
+
+// Undo of Clear while shuffled puts the entries back around the current one,
+// and shuffle off still finds them in their unshuffled places.
+func TestShuffledQueueInsertKeepsListOrder(t *testing.T) {
+	q := NewQueue()
+	q.Replace(tracks("b"), 0, Origin{})
+	q.SetShuffle(true)
+	q.Insert(tracks("a"), 0)
+	q.Insert(tracks("c", "d"), 2)
+	assert.Equal(t, []string{"a", "b", "c", "d"}, ids(q))
+	q.SetShuffle(false)
+	assert.Equal(t, []string{"a", "b", "c", "d"}, ids(q))
+	assert.Equal(t, "b", current(q))
 }

@@ -44,13 +44,13 @@ c = next(c for c in json.load(sys.stdin) if c["title"] == "Dux Player")
 print(*c["at"], *c["size"])')
     grim -g "$x,$y ${w}x$h" "$W/out/$1.png"
 }
-wheel() { pointer w "$1"; sleep 1; }
+wheel() { pointer w "$1"; settle 1 150; }
 # openpane PANE: the full view open with that pane
 openpane() {
     ui expand true
-    sleep "$SETTLE"
+    settle
     [ -z "$(rectw "$([ "$1" = queue ] && echo queueClear || echo paneTabs)")" ] && ui element "$1" view
-    sleep "$SETTLE"
+    settle
 }
 
 # Generated music: a lyrics fixture, and many small albums so Albums scrolls. Zulu Album sorts last by title.
@@ -72,13 +72,13 @@ done | xargs -P 8 -I{} bash -c 'IFS="|" read -r f t a b <<<"$1"; ffmpeg -logleve
 rpc libraries.scan "{\"library\":\"$(dp ipc libraries.list | python3 -I -c 'import json, sys; d = json.load(sys.stdin); d = d.get("result", d) if isinstance(d, dict) else d; print(d[0]["id"])')\"}" >/dev/null
 for _ in $(seq 1 60); do
     [ -n "$(ask albumId "Album 30" | tr -d '\n')" ] && break
-    sleep 0.5
+    sleep 0.2
 done
 sleep 2
 
 hyprctl dispatch 'hl.dsp.window.float({action="set"})' >/dev/null
 hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
-sleep 1
+settle 1
 ui look dark bento
 ui pageOptions albums '{"sort":"title"}'
 go home
@@ -90,7 +90,7 @@ expand false
 
 # 1. Floating: size and place, the page's end above the pill, the ring opens the full view, the ring fills
 ui playerLook floating
-sleep 1.5
+settle 1.5
 go home
 read -r bx by bw bh < <(ask barRect)
 expect "floating: pill height is the token" "$bh" 64
@@ -156,31 +156,31 @@ cap floating-full
 leg floating-close ui expand false
 read -r wx wy < <(winat)
 click "$((wx + rx + rw - 3))" "$((wy + ry + 3))"
-sleep 1
+settle 1
 expect "floating: a click in the ring's corner, outside the circle" "$(ask viewOpen)" false
 ui expand false
 ui playerLook card
-sleep 1.5
+settle 1.5
 
 # 2. Seekbar across: the zone spans the bar and a click in it seeks
 dp pause >/dev/null
 rpc player.seek '{"position":0}' >/dev/null
 elem() { printf '{"type":"%s","hidden":false,"placement":"auto","options":{}}' "$1"; }
 ui surface bar "{\"zones\":{\"seek\":[],\"across\":[$(elem elapsed),$(elem seekbar),$(elem duration)]}}"
-sleep 1.5
+settle 1.5
 read -r ax ay aw ah _ < <(ask rect barAcross)
 read -r bx by bw bh < <(ask barRect)
 holds "across: the line spans the bar's width" "$([ -n "$ax" ] && [ "$aw" -ge $((bw - 80)) ] && echo 1)" "line $aw, bar $bw"
 cap across
 wclick "$((ax + aw * 3 / 4))" "$((ay + ah / 2))"
-sleep 1
+settle 1
 fraction=$(python3 -I -c 'import sys; print(1 if 0.6 <= float(sys.argv[1]) / float(sys.argv[2]) <= 0.85 else 0)' "$(status position)" "$(status duration)")
 holds "across: a click at 75% seeks" "$fraction" "position $(status position) of $(status duration)"
 ui resetSurface bar
 
 # 3. Labelled play: its width holds across play and pause
 ui surface bar "{\"zones\":{\"controls\":[$(elem previous),{\"type\":\"playPause\",\"hidden\":false,\"placement\":\"auto\",\"options\":{\"label\":true}},$(elem next)]}}"
-sleep 1.5
+settle 1.5
 dp pause >/dev/null
 sleep 1
 paused=$(num playPause 3)
@@ -200,21 +200,40 @@ openpane queue
 cap queue-header
 expect "queue: continuing starts off" "$(status continuing)" False
 clickrect continueSwitch
-sleep 1
+settle 1
 expect "queue: the switch turns continuing on" "$(status continuing)" True
 clickrect continueSwitch
-sleep 1
+settle 1
 expect "queue: the switch turns it off again" "$(status continuing)" False
 holds "queue: the header shows Clear" "$([ -n "$(rectw queueClear)" ] && echo 1)" "queueClear"
 ui nowPlayingPatch '{"queueHeader":false}'
-sleep 1
+settle 1
 expect "queue: header off drops the switch" "$(rectw continueSwitch)" ""
 cap queue-header-off
 ui nowPlayingPatch '{"queueHeader":true}'
-sleep 1
+settle 1
+# order: the current index and the queue's track ids
+order() { rpc queue.list '{}' | python3 -I -c 'import json, sys; r = json.load(sys.stdin)["result"]; print(r["index"], [i["track"]["id"] for i in r["items"]])'; }
+ui pref undoToast '{"mode":"undo"}'
+rpc queue.jump '{"index":2}' >/dev/null
+settle 1
+whole=$(order)
+count=$(rpc queue.list '{}' | python3 -I -c 'import json, sys; print(len(json.load(sys.stdin)["result"]["items"]))')
+holds "queue: the queue to clear has several entries" "$([ "$count" -gt 3 ] && echo 1)" "$count entries"
 clickrect queueClear
-sleep 1
+settle 1
 expect "queue: Clear keeps only the current track" "$(status length)" 1
+holds "queue: Clear offers Undo" "$([ -n "$(ask namedAll Undo)" ] && echo 1)" "no Undo button"
+cap queue-cleared
+clicknamed Undo
+settle 1
+queue_is() { [ "$(status length)" = "$1" ]; }
+wait_until "queue: Undo brings the entries back" 5 queue_is "$count"
+expect "queue: Undo restores the order and the current track" "$(order | sed 's/^[0-9]* //')" "${whole#* }"
+expect "queue: Undo keeps the playing entry" "$(status index)" "${whole%% *}"
+clickrect queueClear
+settle 1
+expect "queue: Clear again keeps only the current track" "$(status length)" 1
 ui expand false
 dp play "$W/music" >/dev/null
 sleep 1
@@ -223,28 +242,28 @@ sleep 1
 openpane lyrics
 cap tabs-lyrics
 clickunder paneTabs Queue
-sleep 1
+settle 1
 holds "tabs: the Queue segment shows the queue" "$([ -n "$(rectw queueClear)" ] && echo 1)" "queueClear"
 cap tabs-queue
 ui expand false
-sleep 1
+settle 1
 ui expand true
-sleep 1.5
+settle 1.5
 holds "tabs: Last used reopens the queue" "$([ -n "$(rectw queueClear)" ] && echo 1)" "queueClear"
 ui expand false
 # the generated filler tracks have no cover, and the background shows only with one
 dp play "$W/music/Lyric Test" >/dev/null
 ui nowPlayingPatch '{"background":"blur"}'
-sleep 2
+settle 2
 leg blur-open ui expand true
 holds "background: the blurred cover is behind the full view" "$([ -n "$(rectw fullBackground)" ] && echo 1)" "fullBackground"
 cap background-blur
 leg blur-close ui expand false
 ui nowPlayingPatch '{"background":"plain"}'
 ui nowPlayingPatch '{"paneTabs":false}'
-sleep 1
+settle 1
 ui expand true
-sleep 1.5
+settle 1.5
 expect "tabs: off drops the tabs" "$(rectw paneTabs)" ""
 cap tabs-off
 ui expand false
@@ -257,12 +276,12 @@ rpc player.seek '{"position":12}' >/dev/null
 ui lyricsDisplay blurLines true
 ui nowPlayingPatch '{"openPane":"lyrics"}'
 ui expand true
-sleep 2
+settle 2
 cap lyrics-blur
 rows=$(ask lyricsRows | wc -w)
 holds "lyrics: lines are drawn" "$([ "$rows" -gt 3 ] && echo 1)" "$((rows - 1)) rows"
 ui reduceMotion true
-sleep 0.5
+settle 0.5 150
 rpc player.next '{}' >/dev/null
 sleep 2
 cap lyrics-blur-reduced
@@ -309,17 +328,17 @@ for mode in dark light; do
         rpc player.seek '{"position":12}' >/dev/null
         dp pause >/dev/null
         ui expand true
-        sleep 2.5
+        settle 2.5
         cap "contrast-$mode-$n-lyrics"
         lyr_x=$(num paneTabs 1)
         ui element queue view
-        sleep 1.5
+        settle 1.5
         cap "contrast-$mode-$n-queue"
         fact "contrast $mode mode, $n cover: lyrics $(contrast "contrast-$mode-$n-lyrics"):1, queue $(contrast "contrast-$mode-$n-queue"):1; pane tabs x lyrics $lyr_x queue $(num paneTabs 1)"
         expect "pane tabs: the same inset in the lyrics and the queue ($mode, $n)" "$(num paneTabs 1)" "$lyr_x"
         ui element lyrics view
         ui expand false
-        sleep 1
+        settle 1
     done
 done
 ui nowPlayingPatch '{"background":"plain","openPane":"last"}'

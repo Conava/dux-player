@@ -49,6 +49,11 @@ Pages, columns and the full view can be customized.
 
 ## Features
 - Local libraries (several folders, indexed and watched) and any number of server libraries; Jellyfin also signs in with Quick Connect, so no password is stored
+- Adding a library refuses a folder that doesn't exist or is already in a library, and a server account that is already added; a server address without `https://` or `http://` is tried with both, and a server that can't be reached during a sync shows Server unreachable with Try again
+- Files without an ALBUMARTIST tag are grouped by album title within their folder: one artist on every track is the album's artist, a lead artist with guests ("feat.", "&") keeps the album under the lead, and mixed artists or a COMPILATION tag make it a Various Artists album. Files without an ALBUM tag form an album named after their folder. Favorites, ratings and plays follow a regrouped album
+- Genres are merged across case and accents ("Rock" and "rock" are one genre) and split on ";" and on several GENRE tags; "/" is kept, as in R&B/Soul
+- Search ignores case and accents ("bjork" finds Björk), finds each word in any field ("daft lose" finds "Lose Yourself Tonight" by Daft Robots) and ranks exact, then starting, then contained matches first, titles above albums and artists
+- Album track lists show each track's artist; server tracks show a cloud only while their server is down
 - Local playlists that mix tracks from any library, plus server native playlists; add a track to several at once and see which ones hold it
 - Downloads in Settings keep server tracks on the device: rules for favorites, recently or most played tracks and everything cover all servers or one, rules for an album, artist or playlist cover that one; a size limit, and the next songs preload for a seamless experience. Favorites and ratings set while a server is unreachable are sent once it is back
 - Each server library's downloaded tracks are listed in Downloads, where a track can be deleted, or deleted and excluded so no rule downloads it again until Download again
@@ -57,6 +62,8 @@ Pages, columns and the full view can be customized.
 - Optional synced lyrics with word-by-word fill, in the full view and as one line in the bar, on by default, with a choice of source (each with what the timing match to the audio found and changed) and a timing offset per song of up to ±10 s that holds for the lyrics it was set against (also `dplayer lyrics offset 2` to set it, `+0.5` or `-0.5` to move it; a signed number always moves it), scrobbling (to ListenBrainz, Last.fm and the server), casting through [dux-cast](https://github.com/Conava/dux-cast)
 - Back and forward through the pages with Alt+Left and Alt+Right or the mouse side buttons; each page returns to where you had scrolled
 - Keeps playing with the window closed; MPRIS, a tray icon and a CLI (`dplayer play`, `dplayer next`, …) for keybinds
+- MPRIS shows the playback speed as Rate and sets it from 0.5 to 2 when the player can change speed (mpv); the speed set there is saved like the one in the app
+- `dplayer mute`, `dplayer repeat` and `dplayer continue` refuse an unknown argument and name the valid ones; `dplayer volume` takes 0 to 100 (up to 130 with Allow volume above 100% in Settings → Playback) and says when it capped a level; `dplayer queue` names where the queue came from and each track's library
 - Phones can control the player over the network through KDE Connect or GSConnect (through MPRIS), until a LAN remote exists
 - `dplayer watch` and `dplayer status --format` for status bars and scripts
 - `dplayer play <folder>` skips files it can't read and says how many
@@ -76,10 +83,10 @@ Pages, columns and the full view can be customized.
 - Density sets the spacing of lists, tiles, sections and navigation; Color from the cover is off, for now playing only or for the whole app, in Settings → Appearance, and gives neutral colors for grey, black or white covers; with From a color, Palette style picks Tonal spot, Vibrant, Expressive, Neutral or Monochrome
 - Home shelves include Speed dial (shuffle all and pinned entries) and Genres (chips for the genres with the most albums); Library is a navigation entry with Albums, Artists, Tracks and Genres tabs
 - Statistics is a navigation entry, hidden until shown in Settings → Pages: this device's plays per local day, top artists and genres over the last 7, 14 or 30 days (IPC method `history.stats`, `days` 1 to 366, default 7)
-- Settings → Pages: Page header (Plain or Cover tint, for album, artist and playlist pages), Album page (Stacked or Side by side on wide pages), Letter index (a jump column beside name-sorted lists) and, in a playlists page's edit mode, Collection tiles
+- Settings → Pages: Page header (Plain or Cover tint, for album, artist and playlist pages), Album page (Stacked or Side by side on wide pages), Letter index (a jump column beside name-sorted lists, on by default) and, in a playlists page's edit mode, Collection tiles
 - Player look in Settings → Now playing: Card, Attached or Floating; Floating is a pill with the cover in a progress ring, the title, favorite, the lyrics and queue panels and the transport; the ring or the title opens the full view. Floating applies to the bottom bar
 - Elements can sit Across the top of the bar, and the play button can Show label
-- The queue header shows Playing from and the Continue playing switch, which uses the random or similar mode from Settings (similar when that is off); switching it off stops continuing for the current queue only (IPC `queue.continue` with mode `off`). Settings → Now playing → Queue header turns it off
+- The queue header shows Playing from and the Continue playing switch, which uses the random or similar mode from Settings (similar when that is off); switching it off stops continuing for the current queue only (IPC `queue.continue` with mode `off`). Settings → Now playing → Queue header turns it off. Clear in the queue header follows When removing in Settings → General: Offer undo, Ask first or None
 - The full view can show a Blurred cover background and Lyrics and queue tabs in its card; Lyrics has Blur other lines to focus the current one
 - Without title bars (Settings → Appearance → Title bars) the settings window has a handle to move it and a close button, and on narrow windows Back returns to the section list
 - Motion follows the shell's animation speed and reduce motion setting

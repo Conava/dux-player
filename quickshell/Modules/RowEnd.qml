@@ -20,6 +20,8 @@ Row {
     property string origin: ""
     // in columns, the library badge takes a column's width
     property bool fixedLibrary: false
+    // in columns of a list with a row from an unreachable server, the cloud slot keeps its width on other rows too
+    property bool reserveCloud: false
     // the width of the duration slot; a track list's Length width
     property real timeWidth: PlayerMetrics.columnTimeWidth
     // TrackList's header: every slot keeps its width, only this shows, in the duration's place
@@ -27,6 +29,10 @@ Row {
     // a narrow row keeps only what can't be reached elsewhere, so the title gets the width: slots that just show
     // information go, and actions go when the menu has them
     property bool narrow: false
+    // what a sorted list shows for the row, right-aligned against the end items, lifted by valueLift from the row's middle
+    property string value: ""
+    property real valueMaxWidth: 0
+    property real valueLift: 0
     // the row's supporting color (it changes with the selection)
     property color textColor: Theme.surfaceVariantText
 
@@ -99,6 +105,28 @@ Row {
     Item {
         width: end.hoverEntries.length > 0 ? Theme.spacingM : 0
         height: 1
+    }
+
+    Item {
+        anchors.verticalCenter: parent.verticalCenter
+        visible: end.value !== ""
+        width: visible ? Math.min(valueText.implicitWidth, end.valueMaxWidth) + Theme.spacingS : 0
+        height: valueText.height
+
+        StyledText {
+            id: valueText
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.spacingS
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: end.valueLift
+            width: Math.min(implicitWidth, end.valueMaxWidth)
+            text: end.value
+            font.pixelSize: Theme.fontSizeMedium
+            color: end.textColor
+            elide: Text.ElideRight
+            wrapMode: Text.NoWrap
+            horizontalAlignment: Text.AlignRight
+        }
     }
 
     Repeater {
@@ -210,22 +238,22 @@ Row {
         }
     }
 
-    // streams from a server: struck through while the server is down, unless a copy is cached
+    // shown only while the server is down: a cached copy plays offline, otherwise the track can't play
     Component {
         id: cloudSlot
 
         Item {
-            width: end.remote ? Theme.iconSizeSmall + Theme.spacingS : 0
+            width: end.serverDown || end.reserveCloud ? Theme.iconSizeSmall + Theme.spacingS : 0
             height: Theme.iconSizeSmall
 
             DIcon {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                visible: end.remote
-                name: !end.serverDown ? "cloud" : PlayerService.isCached(end.item) ? "cloud_done" : "cloud_off"
+                visible: end.serverDown
+                name: PlayerService.isCached(end.item) ? "cloud_done" : "cloud_off"
                 size: Theme.iconSizeSmall
                 color: end.textColor
-                Accessible.name: !end?.serverDown ? I18n.tr("Streams from a server", "track row cloud icon") : PlayerService.isCached(end.item) ? I18n.tr("Available offline", "track row cloud icon while the server is down") : I18n.tr("Server unreachable", "track row cloud icon while the server is down")
+                Accessible.name: PlayerService.isCached(end.item) ? I18n.tr("Available offline", "track row cloud icon while the server is down") : I18n.tr("Server unreachable", "track row cloud icon while the server is down")
             }
         }
     }

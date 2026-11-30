@@ -47,7 +47,7 @@ WindowDialog {
     }
 
     function date(seconds) {
-        return seconds > 0 ? new Date(seconds * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat) : "";
+        return seconds > 0 ? Phrases.shortDateTime(new Date(seconds * 1000)) : "";
     }
 
     function bytes(n) {

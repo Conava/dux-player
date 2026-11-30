@@ -73,6 +73,12 @@ SettingsPage {
         return "";
     }
 
+    // the daemon's queue-end mode, or the Continue playing switch on the queue, keeps filling the queue
+    readonly property bool refills: root.settings.autoContinue !== "off" || PlayerService.continuing
+    readonly property bool refillsSimilar: root.settings.autoContinue === "similar" || (root.settings.autoContinue === "off" && PlayerService.continuing)
+    readonly property bool silenceSkipped: SettingsService.ffmpeg && (root.settings.skipSilenceStart || root.settings.skipSilenceEnd)
+    readonly property bool albumGaplessApplies: (SettingsService.canCrossfade && root.settings.crossfade.enabled) || silenceSkipped
+
     function syncSkipRules() {
         skipGenres = settings.skipRules?.genres ?? [];
         skipLibraries = settings.skipRules?.libraries ?? [];
@@ -185,7 +191,8 @@ SettingsPage {
         SettingsToggleRow {
             text: I18n.tr("Keep albums gapless", "playback setting")
             keywords: "crossfade"
-            description: I18n.tr("No crossfade or silence skipping within an album.", "playback setting description")
+            description: root.albumGaplessApplies ? I18n.tr("No crossfade or silence skipping within an album.", "playback setting description") : I18n.tr("Turn on crossfade or silence skipping first.", "why keep albums gapless is off")
+            enabled: root.albumGaplessApplies
             checked: root.settings.crossfade.albumGapless
             onToggled: value => PlayerService.setSetting("crossfade", {
                     "albumGapless": value
@@ -371,7 +378,8 @@ SettingsPage {
         SettingsButtonGroupRow {
             text: I18n.tr("Similar tracks", "playback setting")
             keywords: "continue autoplay variety"
-            description: I18n.tr("How close picks stay to this session.", "playback setting description")
+            description: root.refillsSimilar ? I18n.tr("How close picks stay to this session.", "playback setting description") : I18n.tr("Choose Similar first.", "why the similar tracks setting is off")
+            enabled: root.refillsSimilar
             model: [I18n.tr("Familiar", "similar tracks option"), I18n.tr("Balanced", "similar tracks option"), I18n.tr("Adventurous", "similar tracks option")]
             currentIndex: root.similarModes.indexOf(root.settings.similarTracks)
             onSelectionChanged: (index, selected) => {
@@ -383,6 +391,8 @@ SettingsPage {
         SettingsSliderRow {
             text: I18n.tr("Tracks added at a time", "playback setting")
             keywords: "continue autoplay batch"
+            description: root.refills ? "" : I18n.tr("Choose Random or Similar first.", "why the tracks added setting is off")
+            enabled: root.refills
             minimum: 1
             maximum: 50
             value: root.settings.continueTracks

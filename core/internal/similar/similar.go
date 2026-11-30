@@ -231,7 +231,7 @@ func (w weighted) top(k int) []string {
 
 func (p *picker) gatherCatalog(ctx context.Context, weights []float64) {
 	artists := map[string]weighted{} // library -> artist id -> weight
-	genres := map[string]weighted{}  // library -> lower-cased genre -> weight
+	genres := map[string]weighted{}  // library -> folded genre -> weight
 	for i, s := range p.in.Seeds {
 		for _, a := range s.Artists {
 			if a.ID != "" {
@@ -241,7 +241,7 @@ func (p *picker) gatherCatalog(ctx context.Context, weights []float64) {
 		if len(s.Artists) == 0 && s.ArtistID != "" {
 			addTo(artists, s.Library, s.ArtistID, weights[i])
 		}
-		if g := strings.ToLower(strings.TrimSpace(s.Genre)); g != "" {
+		for _, g := range source.GenreKeys(s.Genre) {
 			addTo(genres, s.Library, g, weights[i])
 		}
 	}

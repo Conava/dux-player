@@ -41,11 +41,8 @@ const (
 	ServerSource = "server"
 )
 
-// ServerLyrics is a library whose server serves lyrics for its tracks
-// (OpenSubsonic songLyrics, Jellyfin). Empty lyrics mean none.
-type ServerLyrics interface {
-	Lyrics(ctx context.Context, id string) (*duxlyrics.Lyrics, error)
-}
+// ServerLyrics is a library whose server serves lyrics for its tracks.
+type ServerLyrics = source.ServerLyrics
 
 // Libraries is the part of the library manager lyrics need.
 type Libraries interface {

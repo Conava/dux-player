@@ -31,7 +31,7 @@ count() { grep -c .; }
 yesno() { "$@" && echo yes || echo no; }
 resize() {
     hyprctl dispatch "hl.dsp.window.resize({x=$1,y=$2})" >/dev/null
-    sleep 2
+    settle 2
 }
 # pixel SHOT X Y: "R G B" averaged over 6x6 px at a point relative to the main window
 pixel() {
@@ -55,14 +55,14 @@ home_shelves() { # home_shelves TYPE:SIZE...: a Home with just these shelves
         rows="$rows${rows:+,}{\"id\":\"${spec%%:*}\",\"type\":\"${spec%%:*}\",\"hidden\":false,\"placement\":\"auto\",\"options\":{\"layout\":\"carousel\",\"size\":\"${spec##*:}\"}}"
     done
     ui surface home "{\"zones\":{\"shelves\":[$rows]}}"
-    sleep 1.5
+    settle 1.5
 }
 settle_scan() { # settle_scan ALBUM...: until every album shows in the UI
     local a
     for a in "$@"; do
         for _ in $(seq 1 80); do
             [ -n "$(ask albumId "$a" | tr -d '\n')" ] && break
-            sleep 0.5
+            sleep 0.2
         done
     done
 }
@@ -76,12 +76,12 @@ pick_option() {
         return
     }
     wclick ${point% *} ${point#* } "Dux Player Settings"
-    sleep 0.8
+    settle 0.8 150
     expect "clicking '$1' sets $2" "$(ask prefValue "$2")" "$3"
     ui pref "$2" "$4"
-    sleep 0.8
+    settle 0.8 150
     wclick ${point% *} ${point#* } "Dux Player Settings"
-    sleep 0.8
+    settle 0.8 150
     expect "clicking '$1' again after $2 changed" "$(ask prefValue "$2")" "$3"
 }
 
@@ -129,53 +129,55 @@ long=$(ask albumId "Long Album" | tr -d '\n')
 # ---- Library entry and its tabs
 expect "the default navigation has no Library entry" "$(yesno grep -q page:collection <<<"$(ask navEntries)")" no
 ui pinFirst page collection
-sleep 1
+settle 1
 go home
 clicknamed Library
-sleep 2
+settle 2
 expect "the Library entry opens its page" "$(ask route)" "collection/"
 expect "Library opens on Albums" "$(ask prefValue libraryTab)" '"albums"'
 shot library-albums
 clickunder libraryTabs Artists
-sleep 2
+settle 2
 expect "the Artists tab is remembered" "$(ask prefValue libraryTab)" '"artists"'
 expect "the Artists tab lists artists" "$(ask topItem)" "Artist Aurora"
 shot library-artists
 go home
 clicknamed Library
-sleep 2
+settle 2
 expect "Library reopens on the remembered tab" "$(ask topItem)" "Artist Aurora"
 clickunder libraryTabs Albums
-sleep 2
+settle 2
 expect "the Albums tab is remembered" "$(ask prefValue libraryTab)" '"albums"'
 ui open album "$long"
-sleep 2
+settle 2
 expect "an album opened with Albums in the navigation lights Albums" "$(ask navLit)" page:albums
 ui pinFirst page albums
 ui unpinFirst
-sleep 1
+settle 1
 expect "Albums leaves the navigation" "$(yesno grep -q page:albums <<<"$(ask navEntries)")" no
 go collection
-sleep 1.5
+settle 1.5
 clicknamed "Aurora, Artist Aurora"
-sleep 2
+settle 2
 expect "an album opens from Library's Albums tab" "$(ask route | cut -d/ -f1)" album
 expect "Library lights for the opened album when Albums isn't in the navigation" "$(ask navLit)" page:collection
 shot library-album-lit
 
 # ---- Letter index, on the Albums page and the Tracks page
 ui pageOptions albums '{"sort":"title"}'
+ui pref letterIndex false
 go albums
+settle 2
 header=$(ask rect scopedSearch)
 expect "no letter index while the setting is off" "$(ask rect letterIndex)" ""
 ui pref letterIndex true
-sleep 2
+settle 2
 check "the letter index shows when the setting is on and the list is sorted by name" test -n "$(ask rect letterIndex)"
 expect "the index leaves the page header where it was" "$(ask rect scopedSearch)" "$header"
 before=$(ask namedAll "Mosaic, Artist Mosaic" | head -1 | cut -d' ' -f2)
 shot letters-albums
 clicknamed "Jump to M"
-sleep 1.5
+settle 1.5
 after=$(ask namedAll "Mosaic, Artist Mosaic" | head -1 | cut -d' ' -f2)
 check "a letter click brings its first album to the top ($before -> $after)" test "${after:-9999}" -lt 330 -a "${after:-0}" -gt 20
 expect "the letter of the top row is the current one" "$(ask props .currentLetter currentLetter)" '["M"]'
@@ -188,9 +190,9 @@ sleep 0.6
 shot letters-hover
 check "the letters near the pointer grow" fgt "$(ask props .currentLetter hoverAmount | tr -d '[]')" 0.9
 pointer m 5 5
-expect "the index doesn't show for a sort that isn't by name" "$(ui pageOptions albums '{"sort":"added"}'; sleep 1.5; ask rect letterIndex)" ""
+expect "the index doesn't show for a sort that isn't by name" "$(ui pageOptions albums '{"sort":"added"}'; settle 1.5; ask rect letterIndex)" ""
 ui pageOptions albums '{"sort":"title"}'
-sleep 1.5
+settle 1.5
 check "the index shows again by name" test -n "$(ask rect letterIndex)"
 check "a tall window lists every letter" test -n "$(ask namedAll "Jump to B")"
 resize 1600 560
@@ -199,34 +201,47 @@ check "a short window keeps the last letter" test -n "$(ask namedAll "Jump to Z"
 shot letters-short
 resize 1600 1000
 go tracks
-sleep 1.5
+settle 1.5
 # the taller header leaves room for a subset of the letters, so M is only a dot here
 clicknamed "Jump to L"
-sleep 1.5
+settle 1.5
 expect "a letter click on the Tracks page puts its first track at the top" "$(ask topItem | cut -c1)" "L"
+# ---- Columns line up across local and server rows
+go tracks
+settle 1.5
+clicknamed "Jump to F"
+settle 1.5
+cols=$(ask columnXs Album album)
+shot tracks-columns
+hx=$(grep '^header ' <<<"$cols" | cut -d' ' -f2)
+lx=$(grep -v '^header ' <<<"$cols" | grep "^$local_lib " | head -1 | cut -d' ' -f2)
+sx=$(grep -v '^header ' <<<"$cols" | grep "^$lib " | head -1 | cut -d' ' -f2)
+check "Tracks shows a local and a server row with the Album header ($(tr '\n' ';' <<<"$cols"))" test -n "$hx" -a -n "$lx" -a -n "$sx"
+check "the Album cell is at the same x on a local and a server row ($lx, $sx)" test "${lx:-0}" -ge "$((${sx:-0} - 1))" -a "${lx:-0}" -le "$((${sx:-0} + 1))"
+check "the Album cell is under its header ($hx, $sx)" test "${sx:-0}" -ge "$((${hx:-0} - 20))" -a "${sx:-0}" -le "$((${hx:-0} + 20))"
 ui pref letterIndex false
-sleep 1.5
+settle 1.5
 expect "no letter index when the setting goes off" "$(ask rect letterIndex)" ""
 
 # ---- Page header tint
 ui pref pageHeader '"tint"'
 ui pref albumLayout '"stacked"'
 ui open album "$crimson"
-sleep 2.5
+settle 2.5
 read -r shown sat <<<"$(ask tint)"
 expect "a red cover tints the page" "$shown" shown
 check "the red tint is saturated ($sat)" fgt "$sat" 0.3
 shot tint-red
 red=$(pixel tint-red 800 90)
 ui open album "$slate"
-sleep 2.5
+settle 2.5
 read -r shown sat <<<"$(ask tint)"
 expect "a grey cover tints the page" "$shown" shown
 check "the grey tint is neutral ($sat)" fgt 0.08 "$sat"
 shot tint-grey
 grey=$(pixel tint-grey 800 90)
 ui pref pageHeader '"plain"'
-sleep 2
+settle 2
 expect "Plain draws no tint" "$(ask tint)" ""
 shot tint-plain
 plain=$(pixel tint-plain 800 90)
@@ -237,14 +252,14 @@ ui pref pageHeader '"tint"'
 # ---- Album page side by side
 ui pref albumLayout '"sideBySide"'
 ui open album "$long"
-sleep 2.5
+settle 2.5
 read -r hx hy hw hh <<<"$(ask heroRect)"
 check "side by side: the card is narrower than the page ($hw)" lt "$hw" 720
 read -r wx wy < <(winat)
 pointer m "$((wx + 900))" "$((wy + 600))"
 sleep 0.3
 pointer w 12
-sleep 1.5
+settle 1.5
 scrolled=$(printf '%.0f' "$(ask offset)")
 check "the tracks scroll ($scrolled)" gt "$scrolled" 0
 read -r _ hy2 _ <<<"$(ask heroRect)"
@@ -252,16 +267,16 @@ expect "the card stays while the tracks scroll" "$hy2" "$hy"
 shot album-side-by-side
 ui pref albumLayout '"stacked"'
 ui open album "$long"
-sleep 2.5
+settle 2.5
 read -r _ sy _ <<<"$(ask heroRect)"
 pointer m "$((wx + 900))" "$((wy + 600))"
 sleep 0.3
 pointer w 12
-sleep 1.5
+settle 1.5
 read -r _ sy2 _ <<<"$(ask heroRect)"
 check "stacked: the cover scrolls away with the tracks ($sy -> $sy2)" lt "$sy2" "$sy"
 ui pref albumLayout '"sideBySide"'
-sleep 2
+settle 2
 resize 2400 1200
 read -r _ _ w2400 _ <<<"$(ask heroRect)"
 resize 2000 1200
@@ -279,13 +294,13 @@ resize 1600 1000
 read -r _ _ w1600 _ <<<"$(ask heroRect)"
 check "back to the wide window the card returns ($w1600)" lt "$w1600" 720
 clicknamed "Edit page"
-sleep 1.5
+settle 1.5
 expect "edit mode stacks: no side card" "$(ask heroRect)" ""
 read -r gx _ <<<"$(ask namedAll "Group by disc" | head -1)"
 check "edit mode: the editor takes the page's width ($gx)" lt "${gx:-9999}" 400
 shot album-edit
 clicknamed Done
-sleep 1.5
+settle 1.5
 ui pref albumLayout '"stacked"'
 
 # ---- Home: the playing tile, shelf titles and arrows
@@ -303,7 +318,7 @@ expect "the first arrow starts disabled" "$prev" false
 expect "the next arrow starts enabled" "$next" true
 x0=$(ask carouselX)
 clickrect shelfNext
-sleep 1.2
+settle 1.2
 x1=$(ask carouselX)
 check "next moves the row ($x0 -> $x1)" gt "$x1" "$x0"
 read -r _ _ _ _ prev <<<"$(ask rect shelfPrev)"
@@ -313,7 +328,7 @@ for _ in $(seq 1 12); do
     read -r _ _ _ _ next <<<"$(ask rect shelfNext)"
     [ "$next" = true ] || break
     clickrect shelfNext
-    sleep 1
+    settle 1
 done
 expect "the last page disables next" "$next" false
 shot home-arrows-end
@@ -321,7 +336,7 @@ for _ in $(seq 1 12); do
     read -r _ _ _ _ prev <<<"$(ask rect shelfPrev)"
     [ "$prev" = true ] || break
     clickrect shelfPrev
-    sleep 1
+    settle 1
 done
 expect "paging back disables previous" "$prev" false
 expect "paging back returns to the start" "$(ask carouselX)" 0
@@ -331,22 +346,22 @@ resize 640 900
 expect "a window of the minimum width shows no arrows" "$(ask rect shelfNext)" ""
 resize 1600 1000
 clicknamed "Recently added, see all"
-sleep 2
+settle 2
 expect "the shelf title opens its page" "$(ask route)" "albums/recent"
 ui back
-sleep 1.5
+settle 1.5
 
 # ---- Genre chips and Speed dial
 home_shelves genreChips:m speedDial:m
 go home
 shot home-chips
 clicknamed Jazz
-sleep 2
+settle 2
 route=$(ask route)
 expect "a genre chip opens its genre" "$(echo "$route" | cut -d/ -f1)" genre
 genre=${route#genre/}
 ui back
-sleep 1.5
+settle 1.5
 ui pinFirst genre "$genre"
 ui pinFirst playlist "$lib:pl-1"
 for _ in 1 2 3 4 5 6 7 8; do ui pinFirst view ""; done
@@ -373,7 +388,7 @@ home_shelves speedDial:m genreChips:m
 resize 1600 1000
 go home
 clicknamed "Shuffle all"
-sleep 2
+settle 2
 status=$(rpc player.status '{}')
 expect "Shuffle all plays" "$(echo "$status" | jsonq 'd["state"]')" playing
 expect "Shuffle all shuffles" "$(echo "$status" | jsonq 'd["shuffle"]')" True
@@ -385,7 +400,7 @@ go home
 home_shelves recentlyPlayed:m
 read -r _ _ railw _ <<<"$(ask rect railDestinations)"
 clickrect railMenu
-sleep 1.5
+settle 1.5
 read -r _ _ labelw _ <<<"$(ask rect railDestinations)"
 check "the menu button shows labels ($railw -> $labelw)" gt "$labelw" "$railw"
 expect "Automatic keeps the setting" "$(ask prefValue navStyle)" '"auto"'
@@ -395,27 +410,27 @@ resize 700 900
 expect "a narrow window keeps the bar under Automatic" "$(ask rect railMenu)" ""
 resize 1600 1000
 clickrect railMenu
-sleep 1.5
+settle 1.5
 expect "the button hides the labels again" "$(ask prefValue autoRailLabels)" false
 ui pref navStyle '"rail"'
-sleep 1
+settle 1
 clickrect railMenu
-sleep 1.5
+settle 1.5
 expect "with Rail the button switches to Rail with labels" "$(ask prefValue navStyle)" '"railLabels"'
 clickrect railMenu
-sleep 1.5
+settle 1.5
 expect "and back to Rail" "$(ask prefValue navStyle)" '"rail"'
 ui pref navStyle '"auto"'
 ui titleBars false
-sleep 2
+settle 2
 shot rail-no-titlebar
 read -r _ sy _ sh _ <<<"$(ask rect railSettings)"
 check "with title bars off the rail has Settings at the bottom ($sy)" gt "${sy:-0}" 700
 clickrect railSearch
-sleep 1.5
+settle 1.5
 expect "the Search button opens search" "$(ask route | cut -d/ -f1)" search
 go home
-sleep 1
+settle 1
 # Tab from the search field around to Settings, then open it
 focus=
 for _ in $(seq 1 40); do
@@ -426,7 +441,7 @@ for _ in $(seq 1 40); do
 done
 expect "the rail's Settings is reachable with Tab" "$focus" Settings
 ui titleBars true
-sleep 1.5
+settle 1.5
 
 # ---- Header search field on a narrow window
 ui headerSearch field
@@ -437,9 +452,9 @@ check "the header field takes the title's place ($fw)" gt "${fw:-0}" 250
 expect "the title makes room" "$(ask namedAll "Dux Player" | count)" 0
 shot header-field-narrow
 wclick "$((fx + fw / 2))" "$((fy + 10))"
-sleep 0.5
+settle 0.5 150
 wtype Zeph
-sleep 1.5
+settle 1.5
 expect "typing in the header field opens search" "$(ask route | cut -d/ -f1)" search
 shot header-field-search
 ui headerSearch button
@@ -467,15 +482,15 @@ variant() { # variant TAG: the page features in the current theme, language and 
     shot "v-$t-letters"
     ui pref letterIndex false
     ui open album "$crimson"
-    sleep 2.5
+    settle 2.5
     shot "v-$t-tint-red"
     ui pref pageHeader '"plain"'
-    sleep 2
+    settle 2
     shot "v-$t-tint-plain"
     ui pref pageHeader '"tint"'
     ui pref albumLayout '"sideBySide"'
     ui open album "$long"
-    sleep 2.5
+    settle 2.5
     shot "v-$t-album-card"
     ui pref albumLayout '"stacked"'
     home_shelves recentlyPlayed:m recentlyAdded:s
@@ -486,45 +501,45 @@ variant() { # variant TAG: the page features in the current theme, language and 
     read2=$(ask rect shelfNext)
     fact "variant $t: shelf prev '$read1' next '$read2'"
     clickrect shelfNext
-    sleep 1.2
+    settle 1.2
     shot "v-$t-shelf-paged"
     fact "variant $t: carouselX after next $(ask carouselX), prev '$(ask rect shelfPrev)'"
     home_shelves genreChips:m speedDial:m
     go home
     shot "v-$t-speed-dial"
     ui pref navStyle '"rail"'
-    sleep 1
+    settle 1
     hover railDestinations && shot "v-$t-rail-hover"
     ui pref navStyle '"auto"'
     go home
     clicknamed Library
-    sleep 2
+    settle 2
     local i
     for i in 1 2 3 4 5 6 7 8; do
         wtype -k Tab
-        sleep 0.4
+        settle 0.4 150
         fact "variant $t: focus after Tab $i: $(ask focusName)"
         [ "$i" -ge 3 ] && shot "v-$t-tabs-$i"
     done
 }
 ui pref themeMode '"light"'
-sleep 1
+settle 1
 variant light
 ui pref themeMode '"dark"'
 ui pref language '"ar"'
-sleep 2
+settle 2
 variant rtl
 resize 700 900
 variant compact-rtl
 ui pref language '""'
-sleep 2
+settle 2
 variant compact
 resize 1600 1000
 go home
 
 # ---- Settings, Pages, Style: real clicks, and each row keeps working after its setting changed elsewhere
 ui settings pages
-sleep 2.5
+settle 2.5
 pick_option Plain pageHeader '"plain"' '"tint"'
 pick_option "Cover tint" pageHeader '"tint"' '"plain"'
 pick_option "Side by side" albumLayout '"sideBySide"' '"stacked"'
@@ -535,33 +550,53 @@ ui pref letterIndex false
 
 # ---- Collection tiles on the Playlists page, then without a server
 go playlists
-sleep 1.5
+settle 1.5
 expect "no collection tiles by default" "$(ask namedAll Favorites | count)" 1
 clicknamed "Edit page"
-sleep 1.5
+settle 1.5
 clicknamed "Collection tiles"
-sleep 1
+settle 1
 shot collection-edit
 clicknamed Done
-sleep 1.5
+settle 1.5
 expect "the Favorites tile shows once Collection tiles is on" "$(ask namedAll Favorites | count)" 2
 expect "the Downloads tile shows with a server library" "$(ask namedAll Downloads | count)" 1
 shot collection-tiles
 clicknamed Favorites 2
-sleep 1.5
+settle 1.5
 expect "a collection tile opens its page" "$(ask route)" "favorites/"
 ui back
-sleep 1.5
+settle 1.5
+# ---- A server that goes down shows the cloud on its rows, and the columns still line up
+go tracks
+settle 1.5
+clicknamed "Jump to F"
+settle 1.5
+expect "no cloud on a row while the server is up" "$(ask namedAll "Server unreachable" | count)" 0
+kill "${SERVER_PIDS##* }"
+rpc libraries.scan "{\"library\":\"$lib\"}" >/dev/null
+server_down() { rpc libraries.list '{}' | jsonq "[l for l in d if l['id'] == '$lib'][0]['available']" | grep -qx False; }
+wait_until "the server library marked unreachable" 60 server_down
+settle 2
+cols=$(ask columnXs Album album)
+shot tracks-server-down
+check "a server row shows the cloud while its server is down" test "$(ask namedAll "Server unreachable" | count)" -gt 0
+lx=$(grep -v '^header ' <<<"$cols" | grep "^$local_lib " | head -1 | cut -d' ' -f2)
+sx=$(grep -v '^header ' <<<"$cols" | grep "^$lib " | head -1 | cut -d' ' -f2)
+check "the Album cell is at the same x with the server down ($lx, $sx)" test -n "$lx" -a -n "$sx" -a "${lx:-0}" -ge "$((${sx:-0} - 1))" -a "${lx:-0}" -le "$((${sx:-0} + 1))"
+ui back
+settle 1.5
+
 rpc libraries.remove "{\"library\":\"$lib\"}" >/dev/null
 sleep 3
 expect "the Downloads tile goes without a server" "$(ask namedAll Downloads | count)" 0
 expect "the other tiles stay" "$(ask namedAll Favorites | count)" 2
 clicknamed "Edit page"
-sleep 1.5
+settle 1.5
 clicknamed "Collection tiles"
-sleep 1
+settle 1
 clicknamed Done
-sleep 1.5
+settle 1.5
 expect "the tiles go when Collection tiles is off" "$(ask namedAll Favorites | count)" 1
 
 [ "$failed" = 0 ]

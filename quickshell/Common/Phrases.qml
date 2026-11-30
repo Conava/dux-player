@@ -18,6 +18,15 @@ Singleton {
         return I18n.tr("Repeat off", "transport button state");
     }
 
+    // Short date and date with time in the locale's format; the C locale prints digits without separators, so it gets ISO order.
+    function shortDate(date) {
+        return Qt.locale().name === "C" ? Qt.formatDate(date, "yyyy-MM-dd") : date.toLocaleDateString(Qt.locale(), Locale.ShortFormat);
+    }
+
+    function shortDateTime(date) {
+        return Qt.locale().name === "C" ? Qt.formatDateTime(date, "yyyy-MM-dd HH:mm") : date.toLocaleString(Qt.locale(), Locale.ShortFormat);
+    }
+
     function join(first, second) {
         return I18n.tr("%1 · %2", "two facts joined by a dot").arg(first).arg(second);
     }
@@ -147,7 +156,7 @@ Singleton {
     }
 
     // A reason the daemon sends as a code plus English; the English is the fallback for a code this version
-    // doesn't know. detail: the folder of folderMissing.
+    // doesn't know. detail: the folder of folderMissing and folderNotFound, the library of folderInLibrary and serverAdded.
     function reason(code, english, detail) {
         switch (code) {
         case "serverUnreachable":
@@ -165,6 +174,18 @@ Singleton {
         case "folderMissing":
             if (detail)
                 return I18n.tr("Folder not found: %1. It was removed or its drive isn't mounted.", "library error, %1 is the folder").arg(detail);
+            break;
+        case "folderNotFound":
+            if (detail)
+                return I18n.tr("Folder not found: %1", "why a library can't be added, %1 is the folder").arg(detail);
+            break;
+        case "folderInLibrary":
+            if (detail)
+                return I18n.tr("Already in %1", "why a folder can't be added, %1 is the library that holds it").arg(detail);
+            break;
+        case "serverAdded":
+            if (detail)
+                return I18n.tr("Already added as %1", "why a server can't be added, %1 is the library for the same account").arg(detail);
             break;
         case "foldersMissing":
             return I18n.tr("Folders not found. They were removed or their drive isn't mounted.", "library error");

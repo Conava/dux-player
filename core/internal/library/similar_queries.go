@@ -77,10 +77,12 @@ func (s *Store) Collaborators(ctx context.Context, libID string, artistIDs []str
 	return out, rows.Err()
 }
 
-// TracksByGenre returns up to limit playable tracks of a genre, ignoring case.
+// TracksByGenre returns up to limit playable tracks with genre among their
+// genres, folded (source.HasGenre).
 func (s *Store) TracksByGenre(ctx context.Context, libID, genre string, limit int) ([]source.Track, error) {
-	if genre == "" || limit <= 0 {
+	if source.Fold(genre) == "" || limit <= 0 {
 		return []source.Track{}, nil
 	}
-	return s.queryTracks(ctx, "t.library_id = ? AND t.missing = 0 AND t.genre = ? COLLATE NOCASE ORDER BY random() LIMIT ?", libID, genre, limit)
+	return s.queryTracks(ctx, "t.library_id = ? AND t.missing = 0 AND t.genre <> '' AND has_genre(t.genre, ?) ORDER BY random() LIMIT ?",
+		libID, genre, limit)
 }
