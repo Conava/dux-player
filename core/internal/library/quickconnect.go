@@ -171,21 +171,23 @@ func (m *Manager) quickConnectRun(ctx context.Context, s *quickConnectSession, s
 		}
 		m.qcMu.Unlock()
 	}()
-	end := func(state, errCode string) {
+	// detail is what errCode names, such as the library already added.
+	end := func(state, errCode, detail string) {
 		if ctx.Err() == context.Canceled {
 			return
 		}
-		m.emit(TopicLibraries, map[string]any{"type": "quickConnect", "session": s.id, "state": state, "code": code, "library": lib.ID, "errorCode": errCode})
+		m.emit(TopicLibraries, map[string]any{"type": "quickConnect", "session": s.id, "state": state, "code": code, "library": lib.ID,
+			"errorCode": errCode, "errorDetail": detail})
 	}
 	fail := func(err error) {
 		switch {
 		case errors.Is(err, source.ErrQuickConnectOff):
-			end(QuickConnectOff, "")
+			end(QuickConnectOff, "", "")
 		case errors.Is(err, source.ErrQuickConnectExpired):
-			end(QuickConnectExpired, "")
+			end(QuickConnectExpired, "", "")
 		default:
 			log.Infof("quick connect: %v", err)
-			end(QuickConnectFailed, failReason(err).Code)
+			end(QuickConnectFailed, failReason(err).Code, "")
 		}
 	}
 	tick := time.NewTicker(m.qcEvery)
@@ -195,7 +197,7 @@ func (m *Manager) quickConnectRun(ctx context.Context, s *quickConnectSession, s
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				end(QuickConnectExpired, "")
+				end(QuickConnectExpired, "", "")
 			}
 			return
 		case <-tick.C:
@@ -235,7 +237,13 @@ func (m *Manager) quickConnectRun(ctx context.Context, s *quickConnectSession, s
 	if err != nil {
 		// Only the keyring and the index are involved now, never the server.
 		log.Infof("quick connect: %v", err)
-		end(QuickConnectFailed, buildReason(err).Code)
+		var reason Reason
+		if !errors.As(err, &reason) {
+			reason = buildReason(err)
+		}
+		var d Detailed
+		errors.As(err, &d)
+		end(QuickConnectFailed, reason.Code, d.Detail)
 		return
 	}
 	m.emit(TopicLibraries, map[string]any{"type": "changed"})

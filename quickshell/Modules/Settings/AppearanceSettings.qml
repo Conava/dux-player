@@ -6,10 +6,13 @@ import Quickshell.Io
 import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
+import qs.Widgets
 import qs.DCommon.FileBrowser
 import qs.DCommon.Common as DC
 import "../../Common/CustomTheme.js" as CustomTheme
+import "../../Common/Scheme.js" as Scheme
 import "../../Common/StockTheme.js" as StockTheme
+import "../../DCommon/Common/Accents.js" as Accents
 
 // Follow Dux Shell, or set each style group on its own (each can still take the shell's value).
 SettingsPage {
@@ -19,6 +22,11 @@ SettingsPage {
     readonly property var colorSchemes: ["stock", "seed", "custom"]
     readonly property var seedChoices: ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
     readonly property var seedNames: [I18n.tr("Red", "color palette name"), I18n.tr("Orange", "color palette name"), I18n.tr("Yellow", "color palette name"), I18n.tr("Green", "color palette name"), I18n.tr("Teal", "color palette name"), I18n.tr("Blue", "color palette name"), I18n.tr("Purple", "color palette name"), I18n.tr("Pink", "color palette name")]
+    // 1.1 x the small tile size
+    readonly property real paletteCardWidth: Math.round(PlayerMetrics.tileSizeS * 1.1)
+    // The accents follow the picked color, so a swatch's own color would drift away from the stored seed; these come
+    // from a fixed key and stay put.
+    readonly property var seedAccents: Accents.derive(Qt.color(StockTheme.getPreset("purple", true).primary), true, null)
     property string themeStatus: ""
     property bool themeStatusError: false
 
@@ -179,20 +187,56 @@ SettingsPage {
 
                         StyledButton {
                             id: seedSwatch
+                            objectName: "swatch"
                             required property string modelData
                             required property int index
                             readonly property bool chosen: Qt.colorEqual(Qt.color(SettingsData.seedColor), swatch)
-                            readonly property color swatch: Theme.accent(modelData)?.container ?? Theme.primary
-                            width: Theme.buttonHeightXS
+                            readonly property var accent: root.seedAccents[modelData]
+                            readonly property color swatch: accent?.container ?? Theme.primary
+                            width: Theme.minimumTouchTargetSize
                             height: width
-                            radius: Theme.fullRadius(width, height)
+                            radius: chosen ? Theme.cornerRadiusL : Theme.fullRadius(width, height)
                             color: swatch
-                            border.width: chosen ? Theme.outlineWidthFocused : 0
-                            border.color: Theme.onSurface
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: root.seedNames[index]
                             Accessible.checked: chosen
                             onClicked: SettingsData.seedColor = swatch.toString()
+
+                            Behavior on radius {
+                                enabled: Theme.animationsEnabled
+                                NumberAnimation {
+                                    duration: Theme.expressiveDurations.expressiveEffects
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.expressiveCurves.standard
+                                }
+                            }
+
+                            DIcon {
+                                anchors.centerIn: parent
+                                name: "check"
+                                size: Theme.iconSize
+                                color: seedSwatch.accent?.onContainer ?? Theme.primaryText
+                                opacity: seedSwatch.chosen ? 1 : 0
+                                scale: seedSwatch.chosen ? 1 : 0
+
+                                Behavior on opacity {
+                                    enabled: Theme.animationsEnabled
+                                    NumberAnimation {
+                                        duration: Theme.expressiveDurations.expressiveFastEffects
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.expressiveCurves.expressiveFastEffects
+                                    }
+                                }
+
+                                Behavior on scale {
+                                    enabled: Theme.animationsEnabled
+                                    NumberAnimation {
+                                        duration: Theme.expressiveDurations.expressiveFastEffects
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.expressiveCurves.expressiveFastEffects
+                                    }
+                                }
+                            }
 
                             StateLayer {
                                 control: seedSwatch
@@ -212,9 +256,100 @@ SettingsPage {
                     labelText: I18n.tr("Hex color", "appearance seed color field")
                     text: SettingsData.seedColor
                     leftIconName: "palette"
+                    transform: DShake {
+                        id: hexShake
+                        distance: PlayerMetrics.shakeDistance
+                        cycles: PlayerMetrics.shakeCycles
+                    }
                     onAccepted: {
                         if (/^#[0-9a-fA-F]{6}$/.test(text.trim()))
                             SettingsData.seedColor = text.trim();
+                        else
+                            hexShake.shake();
+                    }
+                }
+            }
+        }
+
+        SettingsRow {
+            id: styleRow
+            visible: SettingsData.colorScheme === "seed"
+            unavailableReason: root.paletteReason(I18n.tr("From a color", "color scheme option"))
+            title: I18n.tr("Palette style", "appearance setting")
+            keywords: "scheme variant tonal spot vibrant expressive neutral monochrome"
+
+            body: Flow {
+                width: parent.width
+                spacing: Theme.spacingS
+
+                Repeater {
+                    model: styleRow.visible ? UiConfig.paletteStyles : []
+
+                    StyledButton {
+                        id: styleCard
+                        required property string modelData
+                        readonly property bool chosen: UiConfig.paletteStyle === modelData
+                        readonly property var colors: Scheme.fromSeed(SettingsData.seedColor, Theme.isLightMode, modelData)
+                        width: root.paletteCardWidth
+                        implicitHeight: cardColumn.implicitHeight + 2 * Theme.spacingM
+                        radius: Theme.cornerRadiusL
+                        color: Theme.surfaceContainerHighest
+                        border.width: chosen ? Theme.outlineWidthFocused : 0
+                        border.color: Theme.primary
+                        Behavior on border.width {
+                            enabled: Theme.animationsEnabled
+                            NumberAnimation {
+                                duration: Theme.expressiveDurations.expressiveFastEffects
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.expressiveCurves.expressiveFastEffects
+                            }
+                        }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: UiConfig.paletteStyleLabel(modelData)
+                        Accessible.checked: chosen
+                        onClicked: SettingsData.paletteStyle = modelData
+
+                        Column {
+                            id: cardColumn
+                            x: Theme.spacingM
+                            y: Theme.spacingM
+                            width: parent.width - 2 * Theme.spacingM
+                            spacing: Theme.spacingS
+
+                            Row {
+                                spacing: Theme.spacingXS
+
+                                Repeater {
+                                    model: ["primary", "secondary", "tertiary"]
+
+                                    Rectangle {
+                                        required property string modelData
+                                        width: Theme.iconSizeSmall
+                                        height: width
+                                        radius: width / 2
+                                        color: styleCard.colors[modelData]
+                                    }
+                                }
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                text: UiConfig.paletteStyleLabel(styleCard.modelData)
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Theme.fontWeightMedium
+                                color: Theme.surfaceText
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        StateLayer {
+                            control: styleCard
+                            stateColor: Theme.onSurface
+                        }
+
+                        FocusRing {
+                            visible: styleCard.visualFocus
+                        }
                     }
                 }
             }
@@ -336,18 +471,17 @@ SettingsPage {
         SettingsSliderRow {
             text: I18n.tr("Window opacity", "appearance setting")
             keywords: "transparent"
-            minimum: 0
+            minimum: Math.round(StyleSource.minWindowOpacity * 100)
             maximum: 100
             step: 5
             unit: "%"
-            value: Math.round(SettingsData.windowTransparency * 100)
+            value: Math.round(StyleSource.ownWindowOpacity * 100)
             onSliderDragFinished: finalValue => SettingsData.windowTransparency = finalValue / 100
         }
 
         SettingsToggleRow {
             text: I18n.tr("Title bars", "window title bars toggle label")
             keywords: "decorations csd window header"
-            description: I18n.tr("Off leaves decorations to the compositor. Applies to new windows.", "window title bars toggle description")
             checked: SettingsData.windowTitleBars
             onToggled: value => SettingsData.windowTitleBars = value
         }
@@ -396,6 +530,8 @@ SettingsPage {
 
         SettingsToggleRow {
             text: I18n.tr("Ripple effects", "appearance setting")
+            enabled: !StyleSource.reduceMotion
+            description: enabled ? "" : I18n.tr("Turn off Reduce motion first.", "why the ripple effects setting is off")
             checked: SettingsData.enableRippleEffects
             onToggled: value => SettingsData.enableRippleEffects = value
         }
@@ -421,6 +557,7 @@ SettingsPage {
         SettingsToggleRow {
             text: I18n.tr("Blur behind menus", "appearance setting")
             keywords: "transparency"
+            enabled: StyleSource.floatingWindowTransparency < 1
             description: I18n.tr("Requires compositor blur and a transparent window.", "appearance setting description")
             checked: SettingsData.blurEnabled
             onToggled: value => SettingsData.blurEnabled = value

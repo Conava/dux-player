@@ -18,9 +18,13 @@ DListItem {
     property bool showArt: false
     // the wide layout: info lines become columns under a sortable header
     property bool columns: false
+    // some row of the list is from an unreachable server: other rows keep the cloud slot's width
+    property bool reserveCloud: false
     property bool compact: false
     property var lines: ["artist", "album"]
     property var lineOptions: ({})
+    // what the list is sorted by; without columns its value goes on the title line and out of the subtitle
+    property string sortKey: ""
     // the wide layout's columns, widths and title share, worked out once by the list
     property var columnSpecs: []
     property real titleWeight: PlayerMetrics.titleColumnWeight
@@ -35,7 +39,8 @@ DListItem {
     readonly property bool isCurrent: track !== null && PlayerService.currentKey === PlayerService.key(track)
     readonly property bool hovering: root.hovered || leadHover.hovered || rowEnd.pointerInside || menu.opened
     // the end of the row shows duration and library
-    readonly property var infoLines: lines.filter(l => l !== "duration" && l !== "library")
+    readonly property var infoLines: lines.filter(l => l !== "duration" && l !== "library" && (columns || l !== sortKey))
+    readonly property string sortText: columns ? "" : UiConfig.sortValue(track ?? {}, sortKey, lineOptions)
     readonly property string info: UiConfig.infoText(track ?? {}, infoLines, lineOptions)
     // why it can't play right now; the row stays, greyed, and the queue passes over it
     readonly property string unavailable: PlayerService.unavailableReason(track)
@@ -54,6 +59,7 @@ DListItem {
     isSelected: selected
     // stays highlighted while its menu is open
     isHovered: hovered || menu.opened
+    pressCancelled: dragHandler.active
     Accessible.name: Phrases.named(track?.title ?? "", track?.artist ?? "")
     onClicked: {
         if (pressModifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
@@ -74,11 +80,6 @@ DListItem {
         event.accepted = true;
     }
 
-    DPressFeedback {
-        control: root
-        cancelled: dragHandler.active
-    }
-
     TapHandler {
         acceptedButtons: Qt.LeftButton
         onPressedChanged: {
@@ -90,11 +91,13 @@ DListItem {
     TrackMenu {
         id: menu
         tracks: root.actionTracks
+        live: rowEnd.built
         playlistId: root.playlistId
         playlistIndexes: root.playlistIndexes
     }
 
     RowLayout {
+        id: rowLayout
         anchors.fill: parent
         opacity: root.unavailable !== "" ? Theme.disabledOpacity : 1
         anchors.leftMargin: Theme.spacingL
@@ -125,16 +128,23 @@ DListItem {
                     if (active) {
                         Router.dragTracks = root.actionTracks;
                         Router.dragSource = root.playlistId;
-                    } else
-                        ghost.Drag.drop();
+                        ghost.active = true;
+                        return;
+                    }
+                    (ghost.item as Rectangle)?.Drag.drop();
+                    ghost.active = false;
                 }
             }
 
-            AlbumArt {
+            Loader {
                 anchors.fill: parent
-                visible: root.showArt && !root.compact && !lead.checkbox
-                item: root.track
-                radius: Theme.cornerRadiusS
+                active: root.showArt && !root.compact
+                visible: !lead.checkbox
+
+                sourceComponent: AlbumArt {
+                    item: root.track
+                    radius: Theme.cornerRadiusS
+                }
             }
 
             StyledText {
@@ -145,55 +155,66 @@ DListItem {
                 color: root.supportingContentColor
             }
 
-            DIcon {
+            Loader {
                 anchors.centerIn: parent
-                visible: root.isCurrent && !lead.checkbox && !(root.showArt && !root.compact)
-                name: "graphic_eq"
-                size: Theme.iconSize
-                color: PlayerService.playing ? Theme.primary : Theme.surfaceVariantText
-                filled: true
+                active: root.isCurrent && !lead.checkbox && !(root.showArt && !root.compact)
+
+                sourceComponent: DIcon {
+                    name: "graphic_eq"
+                    size: Theme.iconSize
+                    color: PlayerService.playing ? Theme.primary : Theme.surfaceVariantText
+                    filled: true
+                }
             }
 
-            DIcon {
+            Loader {
                 anchors.centerIn: parent
-                visible: lead.checkbox
-                name: root.selected ? "check_box" : "check_box_outline_blank"
-                filled: root.selected
-                size: Theme.iconSize
-                color: root.selected ? Theme.primary : root.supportingContentColor
-                Accessible.role: Accessible.CheckBox
-                Accessible.name: I18n.tr("Select", "track row checkbox")
-                Accessible.checked: root.selected
+                active: lead.checkbox
+
+                sourceComponent: DIcon {
+                    name: root.selected ? "check_box" : "check_box_outline_blank"
+                    filled: root.selected
+                    size: Theme.iconSize
+                    color: root.selected ? Theme.primary : root.supportingContentColor
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: I18n.tr("Select", "track row checkbox")
+                    Accessible.checked: root.selected
+                }
             }
 
-            // the drag image: a chip with the title or the count
-            Rectangle {
+            // the drag image: a chip with the title or the count, built only while dragging
+            Loader {
                 id: ghost
                 parent: root.Window.window?.contentItem ?? lead
-                visible: dragHandler.active
+                active: false
                 z: Theme.zDrag
-                x: dragHandler.active ? lead.mapToItem(parent, dragHandler.centroid.position.x, dragHandler.centroid.position.y).x : 0
-                y: dragHandler.active ? lead.mapToItem(parent, dragHandler.centroid.position.x, dragHandler.centroid.position.y).y : 0
-                width: ghostText.implicitWidth + Theme.spacingL * 2
-                height: Theme.buttonHeightXS
-                radius: Theme.fullRadius(width, height)
-                color: Theme.secondaryContainer
-                Drag.active: dragHandler.active
-                Drag.keys: ["dplayer/tracks"]
-                Drag.hotSpot.x: 0
-                Drag.hotSpot.y: 0
 
-                StyledText {
-                    id: ghostText
-                    anchors.centerIn: parent
-                    text: root.actionTracks.length === 1 ? (root.track?.title ?? "") : Phrases.tracks(root.actionTracks.length)
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: Theme.onSecondaryContainer
+                // positioned itself: Drag follows its own item's geometry, not the loader's
+                sourceComponent: Rectangle {
+                    x: dragHandler.active ? lead.mapToItem(ghost, dragHandler.centroid.position.x, dragHandler.centroid.position.y).x : 0
+                    y: dragHandler.active ? lead.mapToItem(ghost, dragHandler.centroid.position.x, dragHandler.centroid.position.y).y : 0
+                    width: ghostText.implicitWidth + Theme.spacingL * 2
+                    height: Theme.buttonHeightXS
+                    radius: Theme.fullRadius(width, height)
+                    color: Theme.secondaryContainer
+                    Drag.active: true
+                    Drag.keys: ["dplayer/tracks"]
+                    Drag.hotSpot.x: 0
+                    Drag.hotSpot.y: 0
+
+                    StyledText {
+                        id: ghostText
+                        anchors.centerIn: parent
+                        text: root.actionTracks.length === 1 ? (root.track?.title ?? "") : Phrases.tracks(root.actionTracks.length)
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.onSecondaryContainer
+                    }
                 }
             }
         }
 
         Column {
+            id: titleColumn
             Layout.fillWidth: true
             Layout.preferredWidth: root.titleWeight
             Layout.minimumWidth: PlayerMetrics.columnTitleMinWidth
@@ -201,6 +222,7 @@ DListItem {
             spacing: Theme.spacingXXS
 
             StyledText {
+                id: titleText
                 width: parent.width
                 text: root.compact && root.subtitle !== "" ? Phrases.join(root.track?.title ?? "", root.subtitle) : root.track?.title ?? ""
                 font.pixelSize: Theme.fontSizeMedium
@@ -282,6 +304,11 @@ DListItem {
             item: root.track
             hovering: root.hovering
             fixedLibrary: root.columns
+            reserveCloud: root.columns && root.reserveCloud
+            value: root.sortText
+            valueMaxWidth: root.width * PlayerMetrics.sortValueShare
+            // the value rides the title line, not the middle of a two-line row
+            valueLift: titleColumn.y + titleText.height / 2 - rowLayout.height / 2
             timeWidth: root.timeWidth
             narrow: !root.columns && root.width < PlayerMetrics.fullRowWidth
             textColor: root.supportingContentColor

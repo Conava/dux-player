@@ -58,7 +58,7 @@ SettingsPage {
         SettingsToggleRow {
             text: I18n.tr("Look up artist info online", "general setting")
             keywords: "biography image"
-            description: SettingsService.artistInfoKnown ? I18n.tr("Fetches missing artist images and biographies. Artist names are sent to %1.", "general setting description, %1 lists online services").arg(root.onlineServices) : PlayerService.unavailableText
+            description: SettingsService.artistInfoKnown ? I18n.tr("Sends artist names to %1 for images and biographies.", "general setting description, %1 lists online services").arg(root.onlineServices) : PlayerService.unavailableText
             enabled: SettingsService.artistInfoKnown
             checked: SettingsService.settings.artistInfoOnline
             onToggled: value => SettingsService.setSetting("artistInfoOnline", value)
@@ -131,7 +131,7 @@ SettingsPage {
         SettingsRow {
             visible: WindowRuleService.supported && !WindowRuleService.viaShell
             title: I18n.tr("Floating windows", "general setting")
-            subtitle: I18n.tr("Add this rule to your %1 config to open windows floating:", "open floating snippet intro, %1 is the compositor").arg(WindowRuleService.compositor)
+            subtitle: I18n.tr("Add this rule to the %1 config to open windows floating:", "open floating snippet intro, %1 is the compositor").arg(WindowRuleService.compositor)
 
             body: Column {
                 width: parent.width
@@ -172,14 +172,14 @@ SettingsPage {
         SettingsRow {
             visible: !WindowRuleService.supported
             title: I18n.tr("Floating windows", "general setting")
-            subtitle: I18n.tr("Set a floating rule for the app id %1 in your compositor.", "open floating note for compositors without known rules").arg(WindowRuleService.appId)
+            subtitle: I18n.tr("Set a floating rule for the app id %1 in the compositor.", "open floating note for compositors without known rules").arg(WindowRuleService.appId)
         }
 
         SettingsButtonGroupRow {
             text: I18n.tr("Search in header", "general setting")
             keywords: "search field title bar header toolbar find"
             enabled: StyleSource.windowTitleBars
-            description: enabled ? "" : I18n.tr("Search is in the navigation while title bars are off.", "why the header search setting is off")
+            description: enabled ? "" : I18n.tr("Turn on title bars first.", "why the header search setting is off")
             model: [I18n.tr("Off", "option that turns something off"), I18n.tr("Button", "header search option"), I18n.tr("Field", "header search option")]
             currentIndex: Math.max(0, root.headerSearchModes.indexOf(SettingsData.headerSearch))
             onSelectionChanged: (index, selected) => {
@@ -296,10 +296,15 @@ SettingsPage {
                 subtitleColor: Theme.error
 
                 DKeySequenceField {
+                    id: keyField
                     anchors.verticalCenter: parent.verticalCenter
                     sequence: UiConfig.shortcut(shortcutRow.modelData)
                     Accessible.description: shortcutRow.title
-                    onCaptured: sequence => shortcutRow.problem = UiConfig.setShortcut(shortcutRow.modelData, sequence)
+                    onCaptured: sequence => {
+                        shortcutRow.problem = UiConfig.setShortcut(shortcutRow.modelData, sequence);
+                        if (shortcutRow.problem !== "")
+                            keyField.shake();
+                    }
                 }
 
                 DActionButton {
@@ -309,6 +314,78 @@ SettingsPage {
                     tooltipText: I18n.tr("Reset to %1", "keyboard shortcut reset button, %1 is the default combination").arg(UiConfig.shortcutDefaults[shortcutRow.modelData])
                     Accessible.name: tooltipText
                     onClicked: shortcutRow.problem = UiConfig.setShortcut(shortcutRow.modelData, UiConfig.shortcutDefaults[shortcutRow.modelData])
+                }
+            }
+        }
+
+        // the fixed keys; MainWindow.qml's Shortcuts are the source of truth
+        FixedKeyRow {
+            title: I18n.tr("Play or pause", "fixed keyboard shortcut")
+            keys: ["Space", "Ctrl+Space"]
+        }
+        FixedKeyRow {
+            title: I18n.tr("Seek 5 seconds", "fixed keyboard shortcut")
+            keys: ["Left", "Right"]
+        }
+        FixedKeyRow {
+            title: I18n.tr("Previous or next track", "fixed keyboard shortcut")
+            keys: ["Ctrl+Left", "Ctrl+Right"]
+        }
+        FixedKeyRow {
+            title: I18n.tr("Open or close full view", "fixed keyboard shortcut")
+            keys: ["F"]
+        }
+        FixedKeyRow {
+            title: I18n.tr("Back or forward", "fixed keyboard shortcut")
+            keys: ["Alt+Left", "Alt+Right"]
+        }
+        FixedKeyRow {
+            title: I18n.tr("Settings", "fixed keyboard shortcut")
+            keys: ["Ctrl+,"]
+        }
+    }
+
+    // keycaps sit at the row's end and move under the title when both don't fit
+    component FixedKeyRow: SettingsRow {
+        id: fixedRow
+        property var keys: []
+        readonly property bool stacked: width < SettingsMetrics.rowPaddingH * 2 + titleMetrics.width + keysRow.implicitWidth + SettingsMetrics.rowContentSpacing
+        keywords: "keyboard shortcut key " + keys.join(" ")
+        Accessible.name: title + ": " + keys.join(", ")
+
+        TextMetrics {
+            id: titleMetrics
+            text: fixedRow.title
+            font.pixelSize: Theme.fontSizeMedium
+            font.weight: Theme.fontWeightMedium
+        }
+
+        // as tall as the shortcut fields above, so every row of the card has one height
+        Row {
+            id: keysRow
+            anchors.verticalCenter: parent.verticalCenter
+            height: Theme.buttonHeightS
+            spacing: Theme.spacingXS
+            visible: !fixedRow.stacked
+            Repeater {
+                model: fixedRow.keys
+                DKeycap {
+                    required property string modelData
+                    anchors.verticalCenter: parent?.verticalCenter
+                    text: modelData
+                }
+            }
+        }
+
+        body: Flow {
+            width: parent.width
+            spacing: Theme.spacingXS
+            visible: fixedRow.stacked
+            Repeater {
+                model: fixedRow.keys
+                DKeycap {
+                    required property string modelData
+                    text: modelData
                 }
             }
         }
@@ -362,7 +439,7 @@ SettingsPage {
     ConfirmDialog {
         id: importDialog
         host: root
-        title: I18n.tr("Replace your layout?", "layout import confirmation title")
+        title: I18n.tr("Replace the layout?", "layout import confirmation title")
         supportingText: I18n.tr("Replaces all customization with the file's layout.", "layout import confirmation")
         confirmText: I18n.tr("Replace", "layout import confirm button")
         onConfirmed: {

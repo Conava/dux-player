@@ -114,34 +114,55 @@ func (q *Queue) Add(tracks []source.Track, next, inOrder bool) {
 }
 
 func (q *Queue) add(tracks []source.Track, next, inOrder, byHand bool) {
-	items := q.wrap(tracks)
 	next = next && q.cur >= 0
-	for i := range items {
-		items[i].Added = byHand
-		items[i].Next = next
-	}
-	at := len(q.items)
+	at, oat := len(q.items), len(q.orig)
 	if next {
 		at = q.cur + 1
 		for inOrder && at < len(q.items) && q.items[at].Next {
 			at++
 		}
+		if q.orig != nil {
+			oat = q.origIndex(q.items[q.cur].UID) + 1
+			for inOrder && oat < len(q.orig) && q.isNext(q.orig[oat]) {
+				oat++
+			}
+		}
+	}
+	q.insert(tracks, at, oat, next, byHand)
+}
+
+// Insert puts tracks the user picked at index at, clamped to the queue; the
+// current item stays current. While shuffled they also go ahead of the item
+// at that index in the unshuffled order.
+func (q *Queue) Insert(tracks []source.Track, at int) {
+	at = min(max(at, 0), len(q.items))
+	oat := len(q.orig)
+	if at < len(q.items) {
+		if i := q.origIndex(q.items[at].UID); i >= 0 {
+			oat = i
+		}
+	}
+	q.insert(tracks, at, oat, false, true)
+}
+
+// insert puts tracks at items index at and, while shuffled, at orig index oat.
+func (q *Queue) insert(tracks []source.Track, at, oat int, next, byHand bool) {
+	items := q.wrap(tracks)
+	for i := range items {
+		items[i].Added = byHand
+		items[i].Next = next
 	}
 	if q.orig != nil {
 		uids := make([]uint64, len(items))
 		for i, it := range items {
 			uids[i] = it.UID
 		}
-		oat := len(q.orig)
-		if next {
-			oat = q.origIndex(q.items[q.cur].UID) + 1
-			for inOrder && oat < len(q.orig) && q.isNext(q.orig[oat]) {
-				oat++
-			}
-		}
 		q.orig = insertAt(q.orig, oat, uids...)
 	}
 	q.items = insertAt(q.items, at, items...)
+	if q.cur >= at {
+		q.cur += len(items)
+	}
 	if q.cur < 0 && len(q.items) > 0 {
 		q.cur = 0
 	}

@@ -50,20 +50,29 @@ func handleSettings(ctx context.Context, w *ConnWriter, req Request, deps Deps) 
 	case "settings.get":
 		w.Respond(req.ID, settingsReply(deps))
 	case "settings.set":
-		next, err := deps.Settings.Set(req.Params)
+		reply, err := SetSettings(ctx, deps, req.Params)
 		if err != nil {
 			w.RespondError(req.ID, err.Error())
 			return
 		}
-		deps.Libraries.Meter().SetWanted(next.ReplayGainMode != "off", next.SkipSilenceStart || next.SkipSilenceEnd)
-		if err := deps.Player.Configure(ctx, next.PlayerOptions()); err != nil {
-			w.RespondError(req.ID, err.Error())
-			return
-		}
-		reply := settingsReply(deps)
-		deps.Bus.Publish(TopicSettings, reply)
 		w.Respond(req.ID, reply)
 	}
+}
+
+// SetSettings applies a settings.set request: it saves the values, tells the
+// player and publishes the new settings. Every writer of a setting uses it.
+func SetSettings(ctx context.Context, deps Deps, params map[string]any) (map[string]any, error) {
+	next, err := deps.Settings.Set(params)
+	if err != nil {
+		return nil, err
+	}
+	deps.Libraries.Meter().SetWanted(next.ReplayGainMode != "off", next.SkipSilenceStart || next.SkipSilenceEnd)
+	if err := deps.Player.Configure(ctx, next.PlayerOptions()); err != nil {
+		return nil, err
+	}
+	reply := settingsReply(deps)
+	deps.Bus.Publish(TopicSettings, reply)
+	return reply, nil
 }
 
 // The reply carries what the settings page needs to explain a disabled or

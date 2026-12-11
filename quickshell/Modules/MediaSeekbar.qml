@@ -19,6 +19,8 @@ Item {
     property bool expressive: false
     property bool flat: false
     property bool thin: false
+    // the wave still has amplitude left to ease out
+    property bool waveMoving: false
     property color fillColor: ArtColors.accent
     property color trackColor: expressive ? ArtColors.accentRail : ArtColors.accentTrack
     // the handle keeps half its width from the ends, so the track maps onto the span between them
@@ -32,8 +34,6 @@ Item {
     // a minimized window still counts as visible to its items
     readonly property bool shown: visible && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
     readonly property bool playing: PlayerService.playing && !PlayerService.loading
-    // 1 while playing, easing to 0 on pause; the wave keeps moving until it is flat
-    property real waveLevel: playing ? 1 : 0
     // M3WaveProgress's own default amplitude
     readonly property real flatBarAmplitude: 1.6
     property real playerValue: 0
@@ -151,33 +151,24 @@ Item {
         visible: root.activeFocus
     }
 
-    Behavior on waveLevel {
+    Behavior on handleWidth {
         enabled: Theme.animationsEnabled && root.shown
         DC.DAnim {
-            duration: Theme.expressiveDurations.expressiveDefaultSpatial
-            easing.bezierCurve: Theme.expressiveCurves.emphasizedDecel
-        }
-    }
-
-    Behavior on handleWidth {
-        enabled: Theme.animationsEnabled
-        NumberAnimation {
             duration: Theme.expressiveDurations.expressiveEffects
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
+            easing.bezierCurve: Theme.expressiveCurves.standard
         }
     }
 
     Behavior on handleHeight {
-        enabled: Theme.animationsEnabled
-        NumberAnimation {
+        enabled: Theme.animationsEnabled && root.shown
+        DC.DAnim {
             duration: Theme.expressiveDurations.expressiveEffects
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
+            easing.bezierCurve: Theme.expressiveCurves.standard
         }
     }
 
     M3WaveProgress {
+        id: wave
         anchors.fill: parent
         visible: !root.flat && root.length > 0
         opacity: root.explains ? Theme.disabledOpacity : 1
@@ -194,9 +185,15 @@ Item {
         playheadColor: root.fillColor
         trackColor: root.trackColor
         actualProgressColor: ArtColors.accentSubtle
-        isPlaying: root.waveLevel > 0 && root.shown
-
-        amp: (root.expressive ? PlayerMetrics.mediaSeekbarExpressiveAmplitude : root.flatBarAmplitude) * root.waveLevel
+        // M3WaveProgress eases its amplitude itself; on pause the wave keeps moving until it is flat. currentAmp
+        // depends on isPlaying, so it is read later: set at once, it loops when the amplitude doesn't animate
+        isPlaying: root.shown && (root.playing || root.waveMoving)
+        // the seekbar can be gone by then, with its page
+        onCurrentAmpChanged: Qt.callLater(() => {
+            if (wave)
+                root.waveMoving = wave.currentAmp > 0;
+        })
+        amp: root.playing ? (root.expressive ? PlayerMetrics.mediaSeekbarExpressiveAmplitude : root.flatBarAmplitude) : 0
 
         Binding on lineWidth {
             when: root.expressive

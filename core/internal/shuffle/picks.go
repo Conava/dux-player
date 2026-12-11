@@ -3,7 +3,6 @@ package shuffle
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/duxlabs-dev/dux-go/log"
 
@@ -31,7 +30,7 @@ func (r SkipRules) Skips(t source.Track) bool {
 	if slices.Contains(r.Libraries, t.Library) {
 		return true
 	}
-	return slices.ContainsFunc(r.Genres, func(g string) bool { return strings.EqualFold(g, t.Genre) })
+	return slices.ContainsFunc(r.Genres, func(g string) bool { return source.HasGenre(t.Genre, g) })
 }
 
 // Picks is how a shuffle over whole libraries chooses.

@@ -44,6 +44,22 @@ const cases = [
 for (const [query, expected] of cases)
     assert.deepStrictEqual(titles(query), expected, JSON.stringify(query));
 
+// a match through the section only
+const sectioned = [
+    { page: "playback", pageLabel: "Playback", section: "Speed and queue", title: "Speed and queue" },
+    { page: "playback", pageLabel: "Playback", section: "Speed and queue", title: "Playback speed" },
+    { page: "playback", pageLabel: "Playback", section: "Speed and queue", title: "Keep the queue" },
+    { page: "playback", pageLabel: "Playback", section: "Transitions", title: "Gap length", text: "Pause between tracks" },
+    { page: "playback", pageLabel: "Playback", section: "Transitions", title: "Crossfade" },
+    { page: "playback", pageLabel: "Playback", section: "Pause", title: "Resume on start" },
+    { page: "playback", pageLabel: "Playback", section: "Other", title: "Zebra", text: "pause when idle" }
+];
+const sectionTitles = (query) => S.search(sectioned, query).map(e => e.title);
+assert.deepStrictEqual(sectionTitles("speed"), ["Speed and queue", "Playback speed"]);
+assert.deepStrictEqual(sectionTitles("transitions"), ["Gap length", "Crossfade"]);
+// below a description match
+assert.deepStrictEqual(sectionTitles("pause"), ["Gap length", "Zebra", "Resume on start"]);
+
 // merging what the pages showed into the index: query, live rows, expected results as page:title[:state]
 const shown = (e) => e.page + ":" + e.title + (e.hidden ? ":hidden " + (e.reason ?? "") : "") + (e.subView ? ":" + e.subView : "");
 const index = [

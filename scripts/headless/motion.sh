@@ -1,3 +1,4 @@
+# headless-alone: measures frame gaps and click timing, which a loaded machine fails; takes every session slot
 # Full view, bar and side panel motion: frame gaps while they move, every frame's positions and mid-motion stills, what
 # a click on the bar opens, a track that disappears, reduce motion and the layout modes. GAP_MAX (default 80 ms) is the
 # longest gap allowed inside a move; the worst gap of every leg goes to facts.txt. The page text switches to grayscale
@@ -92,11 +93,12 @@ album="$W/music/Test Artist/Test Album"
 seq 9 700 | xargs -P 8 -I{} ffmpeg -loglevel error -i "$album/1.flac" -c copy -metadata title="Track {}" -metadata track={} "$album/{}.flac"
 library=$(dp ipc libraries.list | python3 -I -c 'import json, sys; d = json.load(sys.stdin); d = d.get("result", d) if isinstance(d, dict) else d; print(d[0]["id"])')
 rpc libraries.scan "{\"library\":\"$library\"}" >/dev/null
-sleep 8
+tracks_scanned() { rpc browse.tracks "{\"library\":\"$library\",\"offset\":699,\"limit\":1}" | python3 -I -c 'import json, sys; r = json.load(sys.stdin)["result"]; sys.exit(not (r.get("tracks", r) if isinstance(r, dict) else r))'; }
+wait_until "all 700 tracks scanned" 60 tracks_scanned
 
 hyprctl dispatch 'hl.dsp.window.float({action="set"})' >/dev/null
 hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
-sleep 1
+settle 1
 look dark bento
 go tracks
 dp play "$W/music" >/dev/null
@@ -126,17 +128,17 @@ look dark bento
 leg panel-open element queue bar
 leg panel-close element queue bar
 ui element dock bar
-sleep 1
+settle 1
 leg dock-open expand true
 leg dock-close expand false
 ui element dock bar
-sleep 1
+settle 1
 
 # 2. mid-motion stills, paused, slow
 dp pause >/dev/null
 sleep 1
 ui animationDuration 2000
-sleep 0.5
+settle 0.5 150
 cap rest-closed
 ui expand true
 sleep 0.4
@@ -167,17 +169,17 @@ crop page-mid mid-panel 130 200 400 500
 crop page-end end-panel 130 200 400 500
 same page-end page-mid "the page keeps its layout while the panel slides"
 ui element queue bar
-sleep 3
+settle 3
 ui element dock bar
-sleep 3
+settle 3
 # the docked panel stays where it is while the view moves, and the morph starts from its rectangle
 ui animationDuration 1000
-sleep 0.5
+settle 0.5 150
 tracking
 ui expand true
-sleep 2.5
+settle 2.5
 ui expand false
-sleep 2.5
+settle 2.5
 tracked morph-side
 settled morph-side host
 # starts NAME X Y W H: the first frame showing the card has it where the morph from that rectangle to the full size
@@ -194,12 +196,12 @@ starts morph-side "x['hostX']" "x['hostY']" "x['host']" "x['hostH']"
 always morph-side "x['view'] == 0 or x['pages'] == 0" "the view never shows over the pages"
 judge morph-side "s[-1]['card'] and print('still shown')" "the card is gone at rest"
 ui element dock bar
-sleep 1.5
+settle 1.5
 tracking
 ui expand true
-sleep 2.5
+settle 2.5
 ui expand false
-sleep 2.5
+settle 2.5
 tracked morph-bar
 starts morph-bar "x['barX']" "x['barY']" "x['barW']" "x['barH']"
 always morph-bar "x['view'] == 0 or x['pages'] == 0" "the view never shows over the pages"
@@ -210,10 +212,10 @@ tracking
 ui expand true
 sleep 1.2
 ui expand false
-sleep 2.5
+settle 2.5
 tracked morph-back
 ui expand true
-sleep 2.5
+settle 2.5
 tracking
 ui expand false
 sleep 1.6
@@ -229,7 +231,7 @@ for name in morph-back morph-again; do
     always "$name" "x['view'] == 0 or x['pages'] == 0" "the view never shows over the pages"
 done
 ui expand false
-sleep 2.5
+settle 2.5
 
 # 2b. the bar and the side panel, both moving, at a slow enough pace to see a jump
 ui animationDuration 6000
@@ -275,7 +277,7 @@ steady slide-back host
 
 # with the queue open the host stays and only its content and width change
 element queue bar
-sleep 5.5
+settle 5.5
 tracking
 ui element dock bar
 sleep 0.3
@@ -293,14 +295,69 @@ tracked swap-out
 always swap-out "x['host'] > 300" "the host stays open"
 steady swap-out host 0.25
 element queue bar
+settle 1
+
+# the docked panel slides out at its own width when the window turns compact, and back in when it widens
+[ "$(ask panel)" = "" ] || fail "compact block: the queue is open on entry"
+ui element dock bar
+settle 6.5
+tracking
+hyprctl dispatch 'hl.dsp.window.resize({x=700,y=1000})' >/dev/null
+sleep 0.5
+cap compact-dock-narrow-mid
+sleep 6
+hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
+settle 6.5
+tracked compact-dock
+judge compact-dock "s[0]['kind'] == 'NowPlayingSide' or print('not docked on entry:', s[0]['kind'])" "docked on entry"
+sometime compact-dock "x['host'] > 100" "the docked panel shows"
+always compact-dock "x['host'] <= 340" "the docked panel never grows past its width"
+steady compact-dock host
+# the queue covering a compact window settles beside the page as it widens, docked or not; the content keeps up with
+# the host (a docked swap may leave a few pixels while its width changes)
+filled="x['host'] <= x['panelW'] + 12"
+hyprctl dispatch 'hl.dsp.window.resize({x=740,y=1000})' >/dev/null
+settle 6.5
+tracking
+element queue bar
+settle 6.5
+tracked compact-open
+settled compact-open panelW 2
+tracking
+hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
+sleep 0.5
+cap compact-queue-dock-widen-mid
+sleep 6
+tracked compact-queue-dock
+widened="x['fullW'] == 1600 and x['host'] > 500"
+sometime compact-queue-dock "$widened" "the queue starts from its overlay width"
+always compact-queue-dock "$filled" "the content fills the host"
+steady compact-queue-dock host
+ui element dock bar
+settle 6.5
+tracking
+hyprctl dispatch 'hl.dsp.window.resize({x=740,y=1000})' >/dev/null
+sleep 0.5
+cap compact-queue-narrow-mid
+sleep 6
+hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
+sleep 0.5
+cap compact-queue-widen-mid
+sleep 6
+tracked compact-queue
+sometime compact-queue "$widened" "the queue starts from its overlay width"
+always compact-queue "$filled" "the content fills the host"
+steady compact-queue host
 ui animationDuration 250
-sleep 1
+settle 0.5 150
+element queue bar
+settle 1
 
 # 2c. only the cover and the title open the full view
 read -r wx wy _ _ < <(geometry '%d %d %d %d')
 opens() { # LABEL X Y WANTED: a real click at window coordinates, then whether the view is open
     click "$((wx + $2))" "$((wy + $3))"
-    sleep 1
+    settle 1
     local open
     open=$(qs ipc -p "$W/tree" call headless viewOpen)
     [ "$open" = "$4" ] && fact "ok   $1: open $open" || fail "$1: open is $open, wanted $4"
@@ -314,21 +371,47 @@ opens "a click on the bar's cover" "$((bx + bh / 2))" "$((by + bh / 2))" true
 opens "a click on the bar's title" "$((sx + 12))" "$((sy + sh / 2))" true
 opens "a click beside the bar's title" "$((sx + sw - 4))" "$((sy + sh / 2))" false
 ui element dock bar
-sleep 1
+settle 1
 read -r cx cy cw ch hx < <(qs ipc -p "$W/tree" call headless coverRect)
 read -r sx sy sw sh st < <(qs ipc -p "$W/tree" call headless stackRect)
 opens "a click on the side panel's cover" "$((cx + cw / 2))" "$((cy + ch / 2))" true
+opens "a click in the side panel cover's corner, outside its shape" "$((cx + 3))" "$((cy + 3))" false
 opens "a click on the side panel's title" "$((sx + sw / 2))" "$((sy + sh / 2))" true
 opens "a click beside the side panel's title" "$((sx + sw - 4))" "$((sy + sh / 2))" false
 opens "a click on empty side panel space" "$((hx + 4))" "$((cy + ch + 8))" false
+# a double click on the side panel's cover: the second press, 175 ms in, lands where the view's Play will be before it shows
+expand true
+read -r px py pw ph < <(qs ipc -p "$W/tree" call headless namedAll Play | head -1)
+px=$((wx + px + pw / 2)) py=$((wy + py + ph / 2))
+expand false
+ui animationDuration 1000
+settle 0.5 150
+before=$(dp status | head -1 | cut -d: -f1)
+pointer m "$((wx + cx + cw / 2 - 2))" "$((wy + cy + ch / 2))"
+sleep 0.1
+pointer m "$((wx + cx + cw / 2))" "$((wy + cy + ch / 2))"
+sleep 0.3
+pointer "$(printf 'c\ns 160\nm %d %d\ns 15\nc' "$px" "$py")"
+sleep 2
+after=$(dp status | head -1 | cut -d: -f1)
+[ "$(qs ipc -p "$W/tree" call headless viewOpen)" = true ] && fact "ok   a double click on the side panel's cover opens the view" || fail "a double click on the side panel's cover didn't open the view"
+[ "$after" = "$before" ] && fact "ok   the view takes no click before it shows" || fail "the second click of a double click reached the unshown view: $before became $after"
+click "$px" "$py"
+settle 0.8 150
+after=$(dp status | head -1 | cut -d: -f1)
+[ "$after" != "$before" ] && fact "ok   a click on the shown view's Play plays" || fail "a click on the shown view's Play left it $after"
+dp pause >/dev/null
+expand false
+ui animationDuration 250
+settle 0.5 150
 ui element dock bar
-sleep 1
+settle 1
 
 # 2d. a click reaches the bar once the view has faded, while the card is still on its way
 ui animationDuration 2000
-sleep 0.5
+settle 0.5 150
 expand true
-sleep 4.5
+settle 4.5
 ui expand false
 sleep 3
 click "$((wx + bx + bh / 2))" "$((wy + by + bh / 2))"
@@ -336,30 +419,30 @@ sleep 0.3
 open=$(qs ipc -p "$W/tree" call headless viewOpen)
 [ "$open" = true ] && fact "ok   the fading view lets the click through" || fail "a click late in the close did not reach the bar"
 ui animationDuration 250
-sleep 1
+settle 1
 expand false
 
 # 2e. reduce motion: the bar, the dock and the queue swap land at once
 ui reduceMotion true
-sleep 0.5
+settle 0.5 150
 tracking
 ui element dock bar
-sleep 1
+settle 1
 ui element dock bar
-sleep 1
+settle 1
 tracked rm-dock
 ui element queue bar
-sleep 1
+settle 1
 tracking
 ui element dock bar
-sleep 1
+settle 1
 ui element dock bar
-sleep 1
+settle 1
 tracked rm-swap
 ui element queue bar
-sleep 1
+settle 1
 ui reduceMotion false
-sleep 0.5
+settle 0.5 150
 # two flips each, and the first can land before the first frame
 for f in bar host; do settled rm-dock "$f" 2; done
 settled rm-swap host 2
@@ -391,7 +474,7 @@ go tracks
 # 4. reduce motion: the end state lands at once
 dp pause >/dev/null
 ui reduceMotion true
-sleep 0.5
+settle 0.5 150
 ui expand true
 sleep 0.15
 shot rm-open-early
@@ -405,23 +488,23 @@ shot rm-close
 same rm-open-early rm-open "reduce motion: open lands at once"
 same rm-close-early rm-close "reduce motion: close lands at once"
 ui reduceMotion false
-sleep 0.5
+settle 0.5 150
 
 # 5. search from the full view lands in the page's field
 go tracks
 expand true
 ui searchEverything
-sleep 1
+settle 1
 wtype "abc"
-sleep 0.5
+settle 0.5 150
 text=$(qs ipc -p "$W/tree" call headless searchText)
 [ "$text" = abc ] && fact "ok   search from the full view takes typing" || fail "search from the full view: typed abc, field holds '$text'"
 
 expand true
 ui searchEverything
-sleep 1
+settle 1
 wtype "def"
-sleep 0.5
+settle 0.5 150
 text=$(qs ipc -p "$W/tree" call headless searchText)
 [ "$text" = abcdef ] && fact "ok   search again from the view takes typing" || fail "search again: wanted abcdef, field holds '$text'"
 
@@ -430,9 +513,9 @@ expand true
 opened=$(qs ipc -p "$W/tree" call headless pressDevice)
 sleep 1
 ui searchEverything
-sleep 1
+settle 1
 wtype "ghi"
-sleep 0.5
+settle 0.5 150
 text=$(qs ipc -p "$W/tree" call headless searchText)
 [ "$opened" = true ] && [ "$text" = abcdefghi ] && fact "ok   search with the sheet open takes typing" || fail "search with the sheet open: sheet opened '$opened', wanted abcdefghi, field holds '$text'"
 go tracks
@@ -441,7 +524,7 @@ go tracks
 for mode in "dock:element dock bar" "undock:element dock bar" "railLabels:navStyle railLabels" "bar:navStyle bar" "auto:navStyle auto"; do
     name=${mode%%:*}
     ui ${mode#*:}
-    sleep 1
+    settle 1
     expand true
     expand false
     cap "mode-$name-before"
@@ -454,27 +537,27 @@ done
 
 # 7. the compact overlay keeps its focus
 hyprctl dispatch 'hl.dsp.window.resize({x=700,y=900})' >/dev/null
-sleep 1.5
+settle 1.5
 ui element queue bar
-sleep 1.5
+settle 1.5
 shot compact-panel
 before=$(focused)
 ui expand true
-sleep 1
+settle 1
 ui expand false
-sleep 1
+settle 1
 after=$(focused)
 if [ -n "$before" ] && [ "$before" = "$after" ]; then fact "ok   compact overlay keeps its focus: $after"; else fail "compact overlay focus: '$before' before, '$after' after"; fi
 shot compact-after
 
 # a search from the full view stays in its field while the overlay is open
 ui expand true
-sleep 1
+settle 1
 ui searchEverything
-sleep 1
+settle 1
 before=$(qs ipc -p "$W/tree" call headless searchText)
 wtype "xyz"
-sleep 0.5
+settle 0.5 150
 text=$(qs ipc -p "$W/tree" call headless searchText)
 [ "$text" = "${before}xyz" ] && fact "ok   compact search takes typing over the overlay" || fail "compact search: wanted '${before}xyz', field holds '$text', focus on $(focused)"
 

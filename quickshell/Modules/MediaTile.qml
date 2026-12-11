@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.Common
 import qs.Services
@@ -18,7 +20,28 @@ StyledButton {
     readonly property bool large: tileSize === "l"
     readonly property string info: UiConfig.infoText(item, lines, lineOptions)
     readonly property bool menuOpened: menu.opened || trackMenu.opened
-    readonly property bool active: hovered || visualFocus || playButton.visualFocus || moreButton.visualFocus || menuOpened
+    // the queue came from this album or playlist and a track is loaded
+    readonly property bool playing: (kind === "album" || kind === "playlist") && PlayerService.current !== null && PlayerService.playContext.type === kind && PlayerService.playContext.id === item?.id
+    readonly property bool hasPlay: kind !== "artist" && kind !== "genre"
+    readonly property bool active: hovered || visualFocus || (playLoader.item as DIconButton)?.visualFocus === true || (moreLoader.item as DIconButton)?.visualFocus === true || menuOpened
+    // the hover buttons exist from the first hover or focus on
+    property bool built: false
+
+    // false at creation and while a carousel holds the tile in its pool, so a value set then lands at once
+    property bool placed: false
+    readonly property bool animates: Theme.animationsEnabled && placed
+    readonly property bool showsPlayButton: active && hasPlay
+    // overlays grow in from this scale
+    readonly property real overlayScale: 0.8
+    readonly property bool showsBadge: playing && !active
+
+    // an overlay fades and grows in on the quick effects row and leaves on the exit row
+    component OverlayFade: NumberAnimation {
+        property bool show: true
+        duration: show ? Theme.expressiveDurations.expressiveFastEffects : Theme.expressiveDurations.expressiveEffects
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: show ? Theme.expressiveCurves.expressiveFastEffects : Theme.expressiveCurves.emphasizedAccel
+    }
 
     function openMenu(anchor, x, y) {
         if (kind === "track")
@@ -32,8 +55,22 @@ StyledButton {
     implicitWidth: PlayerMetrics.gridCellWidth
     implicitHeight: width + (large ? PlayerMetrics.gridCaptionHeightL : PlayerMetrics.gridCaptionHeight)
     radius: Theme.cornerRadiusL
-    color: "transparent"
-    Accessible.name: Phrases.named(item?.title ?? item?.name ?? "", info)
+    color: playing ? Theme.primaryContainer : "transparent"
+    Accessible.name: playing ? Phrases.named(Phrases.named(item?.title ?? item?.name ?? "", info), I18n.tr("Playing", "tile state: the queue plays from this album or playlist")) : Phrases.named(item?.title ?? item?.name ?? "", info)
+
+    onActiveChanged: if (active)
+        built = true
+    Component.onCompleted: placed = true
+    ListView.onPooled: placed = false
+    ListView.onReused: Qt.callLater(() => placed = true)
+
+    Behavior on color {
+        enabled: root.animates
+        ColorAnimation {
+            duration: Theme.expressiveDurations.expressiveEffects
+        }
+    }
+
     // tracks without an album tag sit under the placeholder "Unknown Album", which isn't a page to open
     onClicked: {
         if (kind !== "track")
@@ -46,7 +83,7 @@ StyledButton {
 
     StateLayer {
         control: root
-        stateColor: Theme.onSurface
+        stateColor: root.playing ? Theme.onPrimaryContainer : Theme.onSurface
         // stays highlighted while its menu is open
         hovered: root.hovered || root.menuOpened
     }
@@ -63,7 +100,8 @@ StyledButton {
     Keys.onPressed: event => {
         if (event.key !== Qt.Key_Menu)
             return;
-        openMenu(moreButton);
+        built = true;
+        openMenu(moreLoader.item ?? root);
         event.accepted = true;
     }
 
@@ -88,52 +126,143 @@ StyledButton {
         item: root.item
         radius: Theme.cornerRadiusL
 
-        DIconButton {
-            id: playButton
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: PlayerMetrics.tileInset
-            buttonSize: root.tileSize === "s" ? Theme.buttonHeightS : PlayerMetrics.tilePlayButtonSize
-            width: buttonSize
-            variant: "filled"
-            iconName: "play_arrow"
-            iconFilled: true
-            visible: root.active && root.kind !== "artist" && root.kind !== "genre"
-            Accessible.name: I18n.tr("Play %1", "play button, %1 is the album or playlist").arg(root.item?.title ?? root.item?.name ?? "")
-            onClicked: {
-                if (root.kind === "album")
-                    PlayerService.playAlbum(root.item.id, false);
-                else if (root.kind === "playlist")
-                    PlayerService.playPlaylist(root.item.id, false);
-                else
-                    root.activated();
+        // the buttons are built on first need; until then a stand-in per button keeps its Tab stop
+        Repeater {
+            model: root.built ? 0 : root.kind !== "artist" && root.kind !== "genre" ? 2 : 1
+
+            Item {
+                required property int index
+                activeFocusOnTab: true
+                onActiveFocusChanged: {
+                    if (!activeFocus)
+                        return;
+                    root.built = true;
+                    // the play stand-in is first; a tile without one leads straight to ⋮
+                    ((index === 0 && root.hasPlay ? playLoader : moreLoader).item as Item)?.forceActiveFocus(Qt.TabFocusReason);
+                }
             }
         }
 
-        DIconButton {
-            id: moreButton
+        Loader {
+            id: playLoader
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: PlayerMetrics.tileInset
+            active: root.built && root.hasPlay
+            opacity: root.showsPlayButton ? 1 : 0
+            scale: root.showsPlayButton ? 1 : root.overlayScale
+            Behavior on opacity {
+                enabled: root.animates
+                OverlayFade {
+                    show: root.showsPlayButton
+                }
+            }
+            Behavior on scale {
+                enabled: root.animates
+                OverlayFade {
+                    show: root.showsPlayButton
+                }
+            }
+
+            sourceComponent: DIconButton {
+                buttonSize: root.tileSize === "s" ? Theme.buttonHeightS : PlayerMetrics.tilePlayButtonSize
+                width: buttonSize
+                variant: "filled"
+                iconName: "play_arrow"
+                iconFilled: true
+                Accessible.name: I18n.tr("Play %1", "play button, %1 is the album or playlist").arg(root.item?.title ?? root.item?.name ?? "")
+                onClicked: {
+                    if (root.kind === "album")
+                        PlayerService.playAlbum(root.item.id, false);
+                    else if (root.kind === "playlist")
+                        PlayerService.playPlaylist(root.item.id, false);
+                    else
+                        root.activated();
+                }
+            }
+        }
+
+        Loader {
+            id: moreLoader
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: PlayerMetrics.tileInset
-            visible: root.active
-            buttonSize: root.tileSize === "s" ? Theme.buttonHeightXS : Theme.buttonHeightS
-            iconSize: root.tileSize === "s" ? Theme.iconSizeSmall : Theme.iconSize
-            variant: "tonal"
-            iconName: "more_vert"
-            tooltipText: I18n.tr("More", "track row menu button")
-            Accessible.name: tooltipText
-            onClicked: root.openMenu(moreButton)
+            active: root.built
+            opacity: root.active ? 1 : 0
+            scale: root.active ? 1 : root.overlayScale
+            Behavior on opacity {
+                enabled: root.animates
+                OverlayFade {
+                    show: root.active
+                }
+            }
+            Behavior on scale {
+                enabled: root.animates
+                OverlayFade {
+                    show: root.active
+                }
+            }
+
+            sourceComponent: DIconButton {
+                buttonSize: root.tileSize === "s" ? Theme.buttonHeightXS : Theme.buttonHeightS
+                iconSize: root.tileSize === "s" ? Theme.iconSizeSmall : Theme.iconSize
+                variant: "tonal"
+                iconName: "more_vert"
+                tooltipText: I18n.tr("More", "track row menu button")
+                Accessible.name: tooltipText
+                onClicked: root.openMenu(this)
+            }
         }
 
-        DIcon {
+        Rectangle {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: PlayerMetrics.tileInset
+            width: Theme.buttonHeightXS
+            height: width
+            radius: width / 2
+            color: Theme.primary
+            visible: root.showsBadge || opacity > 0
+            opacity: root.showsBadge ? 1 : 0
+            scale: root.showsBadge ? 1 : root.overlayScale
+            Behavior on opacity {
+                enabled: root.animates
+                OverlayFade {
+                    show: root.showsBadge
+                }
+            }
+            Behavior on scale {
+                enabled: root.animates
+                OverlayFade {
+                    show: root.showsBadge
+                }
+            }
+
+            Loader {
+                anchors.centerIn: parent
+                active: root.playing || parent.opacity > 0
+
+                sourceComponent: DIcon {
+                    name: "equalizer"
+                    filled: true
+                    size: Theme.iconSizeSmall
+                    color: Theme.onPrimary
+                }
+            }
+        }
+
+        Loader {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.margins: PlayerMetrics.tileInset
-            visible: root.item?.favorite === true
-            name: "favorite"
-            filled: true
-            size: Theme.iconSizeSmall
-            color: Theme.primary
+            active: root.item?.favorite === true
+
+            sourceComponent: DIcon {
+                name: "favorite"
+                filled: true
+                size: Theme.iconSizeSmall
+                color: Theme.primary
+            }
         }
     }
 
@@ -149,7 +278,7 @@ StyledButton {
             text: root.item?.title ?? root.item?.name ?? ""
             font.pixelSize: root.large ? Theme.fontSizeLarge : Theme.fontSizeMedium
             font.weight: Theme.fontWeightMedium
-            color: Theme.surfaceText
+            color: root.playing ? Theme.onPrimaryContainer : Theme.surfaceText
             elide: Text.ElideRight
             wrapMode: Text.NoWrap
             horizontalAlignment: root.kind === "artist" ? Text.AlignHCenter : Text.AlignLeft
@@ -160,7 +289,7 @@ StyledButton {
             visible: root.info !== ""
             text: root.info
             font.pixelSize: root.large ? Theme.fontSizeMedium : Theme.fontSizeSmall
-            color: Theme.surfaceVariantText
+            color: root.playing ? Theme.onPrimaryContainer : Theme.surfaceVariantText
             elide: Text.ElideRight
             wrapMode: Text.NoWrap
             horizontalAlignment: root.kind === "artist" ? Text.AlignHCenter : Text.AlignLeft

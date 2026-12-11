@@ -2,6 +2,7 @@ package history
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Conava/dux-player/core/internal/library"
 	"github.com/Conava/dux-player/core/internal/source"
 )
 
@@ -208,4 +210,170 @@ func TestTopMergesServerCounts(t *testing.T) {
 	nd.mu.Lock()
 	assert.Equal(t, pages, nd.pages, "no second full read the same day")
 	nd.mu.Unlock()
+}
+
+func TestStats(t *testing.T) {
+	ctx := context.Background()
+	newStore := func(t *testing.T) (*Store, time.Time) {
+		s, err := Open(ctx, filepath.Join(t.TempDir(), "history.db"))
+		require.NoError(t, err)
+		t.Cleanup(func() { s.Close() })
+		// A zone with DST: the week before 2026-03-29 spans the spring change.
+		s.loc, err = time.LoadLocation("Europe/Berlin")
+		require.NoError(t, err)
+		now := time.Date(2026, 3, 30, 15, 0, 0, 0, s.loc)
+		s.now = func() time.Time { return now }
+		return s, now
+	}
+
+	t.Run("range counts only its days", func(t *testing.T) {
+		s, now := newStore(t)
+		loc := s.loc
+		tr := source.Track{Library: "l", ID: "a", Artist: "A"}
+		for _, at := range []time.Time{
+			now,
+			time.Date(2026, 3, 29, 23, 59, 0, 0, loc),
+			time.Date(2026, 3, 24, 0, 0, 0, 0, loc), // first day of the range
+			time.Date(2026, 3, 23, 23, 59, 0, 0, loc),
+		} {
+			require.NoError(t, s.Add(ctx, tr, at))
+		}
+		st, err := s.Stats(ctx, 7)
+		require.NoError(t, err)
+		require.Len(t, st.PerDay, 7)
+		got := map[string]int{}
+		for _, d := range st.PerDay {
+			got[d.Date] = d.Plays
+		}
+		assert.Equal(t, "2026-03-24", st.PerDay[0].Date)
+		assert.Equal(t, "2026-03-30", st.PerDay[6].Date)
+		assert.Equal(t, map[string]int{"2026-03-30": 1, "2026-03-29": 1, "2026-03-24": 1,
+			"2026-03-25": 0, "2026-03-26": 0, "2026-03-27": 0, "2026-03-28": 0}, got)
+		assert.Equal(t, 3, st.Plays)
+	})
+
+	t.Run("artists and genres group like the top lists", func(t *testing.T) {
+		s, now := newStore(t)
+		plays := []source.Track{
+			{Library: "l", ID: "1", ArtistID: "x", Artist: "Ex", Genre: "Rock"},
+			{Library: "l", ID: "2", ArtistID: "x", Artist: "Ex", Genre: "rock"},
+			{Library: "l", ID: "3", Artist: "Name", Genre: " "},
+			{Library: "l", ID: "4", Artist: "NAME", Genre: "Pop"},
+			{Library: "m", ID: "5", ArtistID: "x", Artist: "Ex", Genre: "Jazz"},
+			{Library: "m", ID: "6", ArtistID: "y", Artist: "Why", Genre: "Folk"},
+		}
+		for i, tr := range plays {
+			require.NoError(t, s.Add(ctx, tr, now.Add(-time.Duration(len(plays)-i)*time.Minute)))
+		}
+		st, err := s.Stats(ctx, 1)
+		require.NoError(t, err)
+		assert.Equal(t, 6, st.Plays)
+		assert.Equal(t, 4, st.Artists, "x of l, x of m, a name in any case, y")
+		require.Len(t, st.TopArtists, 4)
+		assert.Equal(t, 2, st.TopArtists[0].Count)
+		assert.Equal(t, "NAME", st.TopArtists[0].Artist.Name, "ties go to the latest play")
+		assert.Equal(t, 2, st.TopArtists[1].Count)
+		assert.Equal(t, "l", st.TopArtists[1].Artist.Library)
+		assert.Equal(t, []GenreCount{{"rock", 2}, {"Folk", 1}, {"Jazz", 1}}, st.Genres)
+		assert.Equal(t, 1, st.OtherGenres, "Pop is the fourth genre")
+	})
+
+	t.Run("a play counts for each of its genres", func(t *testing.T) {
+		s, now := newStore(t)
+		for i, g := range []string{"Rock; Pop", "rock", "Jazz"} {
+			require.NoError(t, s.Add(ctx, source.Track{Library: "l", ID: fmt.Sprint(i), Genre: g}, now.Add(-time.Minute)))
+		}
+		st, err := s.Stats(ctx, 1)
+		require.NoError(t, err)
+		assert.Equal(t, []GenreCount{{"rock", 2}, {"Jazz", 1}, {"Pop", 1}}, st.Genres)
+		assert.Zero(t, st.OtherGenres)
+	})
+
+	t.Run("a genre repeated in one file counts the play once", func(t *testing.T) {
+		s, now := newStore(t)
+		for i, g := range []string{"Rock;Rock", "Rock; rock; Pop"} {
+			require.NoError(t, s.Add(ctx, source.Track{Library: "l", ID: fmt.Sprint(i), Genre: g}, now.Add(-time.Minute)))
+		}
+		st, err := s.Stats(ctx, 1)
+		require.NoError(t, err)
+		assert.Equal(t, []GenreCount{{"Rock", 2}, {"Pop", 1}}, st.Genres)
+		assert.Zero(t, st.OtherGenres)
+	})
+
+	t.Run("empty history gives zero days and empty lists", func(t *testing.T) {
+		s, _ := newStore(t)
+		st, err := s.Stats(ctx, 14)
+		require.NoError(t, err)
+		assert.Len(t, st.PerDay, 14)
+		assert.Zero(t, st.Plays)
+		assert.NotNil(t, st.TopArtists)
+		assert.NotNil(t, st.Genres)
+		out, _ := json.Marshal(st)
+		assert.Contains(t, string(out), `"topArtists":[]`)
+		assert.Contains(t, string(out), `"genres":[]`)
+	})
+}
+
+// mergedIndex puts tracks into a library's folder, each first in an album of its
+// own, then all in one album, the way a scan merges a split album.
+func mergedIndex(t *testing.T, fragments map[string]string, merged string) *library.Store {
+	t.Helper()
+	ctx := context.Background()
+	store, err := library.Open(ctx, filepath.Join(t.TempDir(), "library.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { store.Close() })
+	require.NoError(t, store.AddLibrary(ctx, source.Library{ID: "l", Kind: "local", Name: "L", Enabled: true}))
+	scan := func(gen int64, album func(track string) string) {
+		b, err := store.Begin(ctx, "l", gen)
+		require.NoError(t, err)
+		for id := range fragments {
+			tr := library.IndexedTrack{Path: "/m/Mix/" + id + ".flac", AlbumArtists: []source.ArtistRef{{ID: "ar", Name: "Ar"}}}
+			tr.Library, tr.ID, tr.AlbumID, tr.ArtistID = "l", id, fragments[id], "ar"
+			require.NoError(t, b.PutTrack(ctx, tr, ""))
+		}
+		tracks, err := b.FolderTracks(ctx, "/m/Mix")
+		require.NoError(t, err)
+		var groups []library.AlbumGroup
+		for _, tr := range tracks {
+			groups = append(groups, library.AlbumGroup{ID: album(tr.ID), Name: "Mix", Artist: "Ar",
+				Artists: []source.ArtistRef{{ID: "ar", Name: "Ar"}}, Tracks: []library.FolderTrack{tr}})
+		}
+		_, err = b.RegroupFolder(ctx, "/m/Mix", groups)
+		require.NoError(t, err)
+		_, err = b.Finish(ctx)
+		require.NoError(t, err)
+	}
+	scan(1, func(id string) string { return fragments[id] })
+	scan(2, func(string) string { return merged })
+	return store
+}
+
+func TestPlaysRecordedUnderAFragmentCountForTheMergedAlbumAfterAScan(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "history.db"))
+	require.NoError(t, err)
+	defer s.Close()
+	fragments := map[string]string{"t1": "frag1", "t2": "frag2"}
+	for i, id := range []string{"t1", "t2", "t1"} {
+		tr := source.Track{Library: "l", ID: id, AlbumID: fragments[id], CoverID: fragments[id], Album: "Mix"}
+		require.NoError(t, s.Add(ctx, tr, time.Unix(int64(100+i), 0)))
+	}
+	other := source.Track{Library: "l", ID: "x", AlbumID: "other", Album: "Other"}
+	require.NoError(t, s.Add(ctx, other, time.Unix(50, 0)))
+
+	store := mergedIndex(t, fragments, "mix")
+	s.Moves = store.AlbumMoves
+	require.NoError(t, s.FollowMoves(ctx))
+	require.NoError(t, s.FollowMoves(ctx), "a second run changes nothing")
+
+	top, err := s.Top(ctx, source.ItemAlbum, 10, false)
+	require.NoError(t, err)
+	require.Len(t, top, 2)
+	assert.Equal(t, "mix", top[0].Album.ID)
+	assert.Equal(t, 3, top[0].Count)
+	assert.Equal(t, "mix", top[0].Album.CoverID, "a local album's cover id is its id")
+	assert.Equal(t, "other", top[1].Album.ID)
+	album := source.Album{Library: "l", ID: "mix"}
+	s.Annotate(&album)
+	assert.Equal(t, 3, album.PlayCount)
 }

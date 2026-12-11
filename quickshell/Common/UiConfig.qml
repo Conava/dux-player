@@ -245,7 +245,7 @@ Singleton {
                 break;
             case "added":
                 if (item.added > 0)
-                    parts.push(new Date(item.added * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat));
+                    parts.push(Phrases.shortDate(new Date(item.added * 1000)));
                 break;
             case "year":
                 if (item.year)
@@ -277,6 +277,24 @@ Singleton {
             }
         }
         return parts.join(" \u00b7 ");
+    }
+
+    // What a row shows for the sort it is in, in place of a header: "" when the title, length or order says it already.
+    function sortValue(item, key, lineOptions) {
+        switch (key) {
+        case "":
+        case "title":
+        case "duration":
+        case "library":
+        case "position":
+        case "random":
+            return "";
+        case "lastPlayed":
+            return item.lastPlayed > 0 ? Phrases.shortDate(new Date(item.lastPlayed * 1000)) : "";
+        case "albumArtist":
+            return item.albumArtist ?? "";
+        }
+        return infoText(item, [key], lineOptions);
     }
 
     // Track list columns for the wide layout from a page's options, computed once by the list for the header and
@@ -641,7 +659,7 @@ Singleton {
 
     // Home
 
-    readonly property var shelfSourceTypes: ["search", "continue", "favoriteTracks", "playlists", "recentTracks", "mostPlayed", "recentlyPlayed", "recentlyAdded", "randomAlbums", "favoriteAlbums"]
+    readonly property var shelfSourceTypes: ["search", "continue", "favoriteTracks", "playlists", "recentTracks", "mostPlayed", "recentlyPlayed", "recentlyAdded", "randomAlbums", "favoriteAlbums", "speedDial", "genreChips"]
 
     function shelfSourceLabel(type) {
         switch (type) {
@@ -663,6 +681,10 @@ Singleton {
             return I18n.tr("Random albums", "home shelf");
         case "favoriteAlbums":
             return I18n.tr("Favorite albums", "home shelf");
+        case "speedDial":
+            return I18n.tr("Speed dial", "home shelf of shuffle and pinned entries");
+        case "genreChips":
+            return typeLabel("genres");
         case "playlists":
             return I18n.tr("Playlists", "playlists: page, section, library feature");
         case "playlist":
@@ -715,6 +737,10 @@ Singleton {
             return "shuffle";
         case "playlists":
             return "queue_music";
+        case "speedDial":
+            return "grid_view";
+        case "genreChips":
+            return "category";
         }
         return entryIcon({
             "kind": shelf.type,
@@ -745,6 +771,8 @@ Singleton {
             return pageLabel("history");
         case "search":
             return I18n.tr("Search results", "playback context label");
+        case "adhoc":
+            return context.name ?? "";
         }
         return typeLabel("tracks");
     }
@@ -766,12 +794,16 @@ Singleton {
             return I18n.tr("Libraries", "the music libraries: page, settings tab, section");
         case "history":
             return I18n.tr("History", "navigation destination");
+        case "stats":
+            return I18n.tr("Statistics", "navigation destination: plays per day, top artists and genres");
         case "favorites":
             return I18n.tr("Favorites", "favorite tracks: page, cache mode, library feature");
         case "mostPlayed":
             return I18n.tr("Most played", "home shelf and page of the most played tracks");
         case "search":
             return I18n.tr("Search", "navigation destination");
+        case "collection":
+            return I18n.tr("Library", "navigation destination: albums, artists, tracks and genres in tabs");
         }
         return typeLabel(page);
     }
@@ -794,12 +826,16 @@ Singleton {
             return "library_music";
         case "history":
             return "history";
+        case "stats":
+            return "insights";
         case "favorites":
             return "favorite";
         case "mostPlayed":
             return "trending_up";
         case "search":
             return "search";
+        case "collection":
+            return "shelves";
         }
         return "circle";
     }
@@ -888,7 +924,9 @@ Singleton {
 
     // drops a pinned item's entry for good (a deleted playlist, a removed entry)
     function removeEntry(kind, target) {
-        setNavigation(navigation.filter(e => !(e.kind === kind && e.target === target)));
+        const kept = navigation.filter(e => !(e.kind === kind && e.target === target));
+        if (kept.length !== navigation.length)
+            setNavigation(kept);
     }
 
     function renameEntry(key, label) {
@@ -915,6 +953,10 @@ Singleton {
     readonly property var sideFollowedZones: Layouts.sideFollowedZones()
 
     readonly property bool attachedLook: nowPlaying.playerLook === "attached"
+    readonly property bool floatingLook: nowPlaying.playerLook === "floating"
+    readonly property bool fullBackgroundBlur: nowPlaying.background === "blur"
+    readonly property bool paneTabsOn: nowPlaying.paneTabs !== false
+    readonly property bool queueHeaderOn: nowPlaying.queueHeader !== false
     // lyrics and queue, in the side panel and beside the full view
     readonly property bool attachedPanes: nowPlaying.paneLook === "player" ? attachedLook : nowPlaying.paneLook === "attached"
 
@@ -1032,6 +1074,8 @@ Singleton {
 
     function zoneText(id, zone) {
         switch (zone) {
+        case "across":
+            return I18n.tr("Across the top", "now playing zone: a line the bar's full width above its row");
         case "left":
             return I18n.tr("Left", "now playing zone");
         case "right":
@@ -1267,7 +1311,7 @@ Singleton {
         case "playNext":
             return I18n.tr("Play next", "track row action");
         case "playAfter":
-            return I18n.tr("Play after this one", "queue row action");
+            return I18n.tr("Play next", "track row action");
         case "stopAfter":
             return I18n.tr("Stop after this track", "queue row action");
         case "addToQueue":
@@ -1421,6 +1465,40 @@ Singleton {
         SettingsData.shortcuts = all;
         return "";
     }
+    readonly property var pageHeaders: ["plain", "tint"]
+    readonly property var paletteStyles: ["tonalSpot", "vibrant", "expressive", "neutral", "monochrome"]
+    readonly property var statsRanges: [7, 14, 30]
+    readonly property string paletteStyle: paletteStyles.indexOf(SettingsData.paletteStyle) >= 0 ? SettingsData.paletteStyle : "tonalSpot"
+    readonly property int statsDays: statsRanges.indexOf(SettingsData.statsDays) >= 0 ? SettingsData.statsDays : 7
+    readonly property var albumLayouts: ["stacked", "sideBySide"]
+    readonly property var libraryTabs: ["albums", "artists", "tracks", "genres"]
+    // a stored value that isn't exactly the other choice falls back to the default
+    readonly property bool pageTinted: SettingsData.pageHeader !== "plain"
+    readonly property bool albumSideBySide: SettingsData.albumLayout === "sideBySide"
+    readonly property bool letterIndexOn: SettingsData.letterIndex === true
+    readonly property string libraryTab: libraryTabs.indexOf(SettingsData.libraryTab) >= 0 ? SettingsData.libraryTab : "albums"
+
+    function pageHeaderLabel(value) {
+        return value === "plain" ? I18n.tr("Plain", "page header option") : I18n.tr("Cover tint", "page header option");
+    }
+
+    function paletteStyleLabel(value) {
+        switch (value) {
+        case "vibrant":
+            return I18n.tr("Vibrant", "palette style option");
+        case "expressive":
+            return I18n.tr("Expressive", "palette style option");
+        case "neutral":
+            return I18n.tr("Neutral", "palette style option");
+        case "monochrome":
+            return I18n.tr("Monochrome", "color palette name");
+        }
+        return I18n.tr("Tonal spot", "palette style option");
+    }
+
+    function albumLayoutLabel(value) {
+        return value === "sideBySide" ? I18n.tr("Side by side", "album page layout option") : I18n.tr("Stacked", "album page layout option");
+    }
     readonly property var navStyles: ["auto", "rail", "railLabels", "bar"]
 
     function navStyleLabel(style) {
@@ -1468,6 +1546,7 @@ Singleton {
     readonly property string lyricsAlignment: SettingsData.lyricsDisplay.alignment ?? "center"
     readonly property bool lyricsWordSync: SettingsData.lyricsDisplay.wordSync ?? true
     readonly property bool lyricsBackgroundVocals: SettingsData.lyricsDisplay.backgroundVocals ?? true
+    readonly property bool lyricsBlurLines: SettingsData.lyricsDisplay.blurLines === true
 
     function setLyricsDisplay(patch) {
         SettingsData.lyricsDisplay = Object.assign({}, SettingsData.lyricsDisplay, patch);

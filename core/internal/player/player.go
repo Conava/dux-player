@@ -241,10 +241,14 @@ type Status struct {
 	CanCrossfade bool   `json:"canCrossfade"`
 	// CanRoute is false on the built-in player: the equalizer and several
 	// outputs are PipeWire sinks that only mpv can reach.
-	CanRoute       bool   `json:"canRoute"`
-	CanChangeSpeed bool   `json:"canChangeSpeed"`
-	Seekable       bool   `json:"seekable"`
-	Error          string `json:"error,omitempty"`
+	CanRoute       bool `json:"canRoute"`
+	CanChangeSpeed bool `json:"canChangeSpeed"`
+	// Speed is what playback runs at: 1 on the built-in player.
+	Speed float64 `json:"speed"`
+	// VolumeMax is the top of the volume range: 100, or 130 with boost.
+	VolumeMax float64 `json:"volumeMax"`
+	Seekable  bool    `json:"seekable"`
+	Error     string  `json:"error,omitempty"`
 }
 
 // Played is a TopicPlayed event.
@@ -340,8 +344,9 @@ type Player struct {
 	queueGen uint64
 	// refeed is a restored feed queue whose feed Config.Refeed rebuilds.
 	refeed bool
-	// contMode is continuing turned on for this queue; contTried is the
-	// last item a continue already found nothing after.
+	// contMode is how this queue continues, overriding autoContinue;
+	// ContinueOff stops it. contTried is the last item a continue already
+	// found nothing after.
 	contMode  string
 	contTried uint64
 	// session is every track that has been in the queue since the last new
@@ -1739,12 +1744,19 @@ func (p *Player) Next(ctx context.Context) error {
 
 // Continue turns continuing on for the current queue with mode (random or
 // similar) and extends it now, in the background; a queue that has ended
-// plays on with the first new track.
+// plays on with the first new track. Off stops continuing for this queue
+// even when autoContinue is on; tracks already added stay.
 func (p *Player) Continue(ctx context.Context, mode string) error {
-	if mode != ContinueRandom && mode != ContinueSimilar {
-		return fmt.Errorf("mode must be %s or %s", ContinueRandom, ContinueSimilar)
+	if mode != ContinueRandom && mode != ContinueSimilar && mode != ContinueOff {
+		return fmt.Errorf("mode must be %s, %s or %s", ContinueSimilar, ContinueRandom, ContinueOff)
 	}
 	return p.do(ctx, func(context.Context) error {
+		if mode == ContinueOff {
+			p.contMode = mode
+			p.markDirty()
+			p.publishStatus()
+			return nil
+		}
 		if p.cfg.Continue == nil {
 			return errors.New("continuing is not available")
 		}
@@ -1871,6 +1883,18 @@ func (p *Player) SetVolume(ctx context.Context, v float64, relative bool) error 
 func (p *Player) Enqueue(ctx context.Context, tracks []source.Track, next bool) error {
 	return p.do(ctx, func(ctx context.Context) error {
 		p.queue.Add(tracks, next, p.opts.PlayNextInOrder)
+		p.syncNext(ctx)
+		p.publishQueue()
+		p.publishStatus()
+		return nil
+	})
+}
+
+// Insert puts tracks at queue index at, clamped; the current track keeps
+// playing.
+func (p *Player) Insert(ctx context.Context, tracks []source.Track, at int) error {
+	return p.do(ctx, func(ctx context.Context) error {
+		p.queue.Insert(tracks, at)
 		p.syncNext(ctx)
 		p.publishQueue()
 		p.publishStatus()
@@ -2115,6 +2139,8 @@ func (p *Player) status() Status {
 		CanCrossfade:   !p.builtin(),
 		CanRoute:       !p.builtin(),
 		CanChangeSpeed: !p.builtin(),
+		Speed:          p.speed(),
+		VolumeMax:      p.opts.VolumeMax,
 		Seekable:       !p.noSeek || p.remote != nil,
 	}
 	if p.system() {
@@ -2380,6 +2406,9 @@ func (p *Player) countPlay(pos float64) {
 // continueMode is how the queue continues when it runs out; "" is not at
 // all.
 func (p *Player) continueMode() string {
+	if p.contMode == ContinueOff {
+		return ""
+	}
 	if p.contMode != "" {
 		return p.contMode
 	}
@@ -2440,6 +2469,11 @@ func (p *Player) startContinue(play bool, done chan<- error) {
 			if p.queueGen != gen {
 				// the new queue's own refill was skipped while this one ran
 				p.maybeFeed()
+				return nil
+			}
+			if !play && p.continueMode() == "" {
+				// continuing was turned off while this batch was fetched
+				p.publishStatus()
 				return nil
 			}
 			if err != nil {

@@ -5,6 +5,9 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 scenario=$(realpath "${1:-$here/smoke.sh}")
+# Held until this script ends: at most JOBS_MAX sessions run on the machine at once, whichever sweep they belong to.
+. "$here/slots.sh"
+take_slots "$scenario"
 # Short on purpose: Hyprland's socket path below it has to fit in 108 bytes.
 W=$(mktemp -d /tmp/dph.XXXXXX)
 mkdir -p "$W"/{bin,home,out,rt,music,tree,config/qtengine,state,cache,data}
@@ -39,6 +42,146 @@ cat >>"$W/tree/shell.qml" <<'Q'
             times.push(Date.now());
             if (tracked)
                 samples.push(tracked());
+            if (layout)
+                layouts.push(layout());
+        }
+        // timedFrom and timed's newer actions count every frame of the window and of the menus it opens
+        property bool every: false
+        property var menus: []
+        property var menuWindows: []
+        property Timer menuTimer: Timer {
+            interval: 20
+            repeat: true
+            onTriggered: {
+                for (const menu of frameProbe.menus) {
+                    // a destroyed menu has no children left
+                    const w = Array.from(menu?.children ?? []).find(c => c.item)?.item?.contentItem?.Window.window;
+                    if (w && frameProbe.menuWindows.indexOf(w) < 0) {
+                        frameProbe.menuWindows.push(w);
+                        w.frameSwapped.connect(frameProbe, frameProbe.swapped);
+                    }
+                }
+            }
+        }
+        // the page's and its scrolling view's widths per frame: a change means a layout
+        property var layout: null
+        property var layouts: []
+        property real started: 0
+        // the windows quietMs watches and when each last presented a frame
+        property var watched: ({})
+        property var lastFrame: ({})
+        property var popups: []
+        property int idleCount: 0
+        property var idleTarget: null
+        function idleFrame() {
+            idleCount++;
+        }
+        function windowOf(name) {
+            return name === "settings" ? settingsLoader.item?.contentItem?.Window.window ?? null : window();
+        }
+        // the main window, the settings window and the open menus' popups
+        function roots() {
+            const out = [window().contentItem];
+            const settings = windowOf("settings");
+            if (settings?.visible)
+                out.push(settings.contentItem);
+            for (const menu of allMenus()) {
+                const popup = menu.opened ? menu.children.find(c => c.item)?.item : null;
+                if (popup?.contentItem)
+                    out.push(popup.contentItem);
+            }
+            return out;
+        }
+        function allMenus() {
+            const out = [];
+            const walk = item => {
+                if (!item)
+                    return;
+                if (item.highlightIndex !== undefined && item.minimumWidth !== undefined && item.opened !== undefined)
+                    out.push(item);
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(window().contentItem);
+            walk(windowOf("settings")?.contentItem);
+            return out;
+        }
+        // a menu built on its first open takes the focus as it opens
+        function focusMoved() {
+            const item = window().activeFocusItem;
+            if (item?.highlightIndex !== undefined && item.minimumWidth !== undefined && menus.indexOf(item) < 0)
+                menus.push(item);
+        }
+        function startTiming(target) {
+            const route = parts().page;
+            layout = () => [route.width, Router.pageScroll?.view?.width ?? 0];
+            layouts = [layout()];
+            times = [];
+            started = Date.now();
+            target.frameSwapped.connect(frameProbe, frameProbe.swapped);
+            frameProbe.target = target;
+            menus = allMenus();
+            menuWindows = [];
+            menuTimer.start();
+            window().activeFocusItemChanged.connect(frameProbe, frameProbe.focusMoved);
+        }
+        function stopTiming() {
+            menuTimer.stop();
+            window().activeFocusItemChanged.disconnect(frameProbe, frameProbe.focusMoved);
+            target.frameSwapped.disconnect(frameProbe, frameProbe.swapped);
+            for (const w of menuWindows) {
+                try {
+                    w.frameSwapped.disconnect(frameProbe, frameProbe.swapped);
+                } catch (e) {
+                    // the popup went with its menu
+                }
+            }
+            layout = null;
+        }
+        // the actions timed and act share; true when ACTION is one of them
+        function act(action, arg) {
+            const tracks = () => PlayerService.query("tracks", {});
+            switch (action) {
+            case "forward":
+                Router.forward();
+                return true;
+            case "next":
+                PlayerService.next();
+                return true;
+            case "prev":
+                PlayerService.previous();
+                return true;
+            case "queueAdd":
+                PlayerService.enqueue(tracks().slice(0, Number(arg)), true);
+                return true;
+            case "queueRemove":
+                PlayerService.queueRemove(Number(arg));
+                return true;
+            case "queueMove":
+                PlayerService.queueMove(Number(arg.split(" ")[0]), Number(arg.split(" ")[1]));
+                return true;
+            case "pane":
+                if (Router.nowPlayingOpen)
+                    Router.viewPane = arg;
+                else if (Router.dockMode === "side")
+                    Router.setSideTab(arg);
+                else
+                    Router.panel = arg;
+                return true;
+            case "libraryTab":
+                SettingsData.libraryTab = arg;
+                return true;
+            case "railLabels":
+                windowLoader.item.toggleRailLabels();
+                return true;
+            case "dock":
+                Router.runElement("dock", "bar");
+                return true;
+            case "prompt":
+                Router.prompt(arg, "", arg, () => {});
+                return true;
+            }
+            return false;
         }
         property real t0: 0
         // the open menu and dialog sizes, one sample every few ms while one shows
@@ -121,7 +264,7 @@ cat >>"$W/tree/shell.qml" <<'Q'
             return {
                 bar: all.find(i => i.barReveal !== undefined),
                 host: all.find(i => i.fullWidth !== undefined),
-                page: all.find(i => i.route !== undefined),
+                page: all.find(i => i.objectName === "pagePane")?.shown ?? null,
                 card: all.find(i => i.sourcePos !== undefined),
                 view: all.find(i => typeof i.entry === "number")
             };
@@ -146,6 +289,7 @@ cat >>"$W/tree/shell.qml" <<'Q'
                     hostH: p.host.height,
                     kind: String(panel.item).split("_")[0],
                     panelFade: panel.opacity,
+                    panelW: panel.width,
                     page: p.page.height,
                     pages: p.bar.parent.opacity,
                     card: p.card.visible,
@@ -234,6 +378,9 @@ cat >>"$W/tree/shell.qml" <<'Q'
         }
         function route(): string {
             return Router.route;
+        }
+        function panel(): string {
+            return Router.panel;
         }
         function offset(): real {
             const view = Router.pageScroll?.view;
@@ -374,8 +521,9 @@ cat >>"$W/tree/shell.qml" <<'Q'
                 if (!item)
                     return;
                 if (item.modelData?.type !== undefined && item.sourceComponent !== undefined) {
-                    const items = item.item?.items ?? [];
-                    out.push([item.modelData.type, item.visible ? "shown" : "hidden", items.length, items.map(i => i.id).join(",")].join(" "));
+                    // shelves name their content differently: items, tiles (speed dial) or genres (chips)
+                    const items = item.item?.items ?? item.item?.tiles ?? item.item?.genres ?? [];
+                    out.push([item.modelData.type, item.visible ? "shown" : "hidden", items.length, items.map(i => i.id ?? i.name ?? i).join(",")].join(" "));
                     return;
                 }
                 for (const child of item.children)
@@ -478,8 +626,21 @@ cat >>"$W/tree/shell.qml" <<'Q'
         }
         // timed(ACTION, ARG): starts recording every presented frame, then does the navigation in the same call, so a
         // build that blocks the window shows as a long wait before the first frame. ACTION: go PAGE | open "PAGE ID" |
-        // back | expand true|false
+        // back | expand true|false count up to the last frame in which a moving part moved; act's actions (forward,
+        // next, prev, queueAdd N, queueRemove I, queueMove "FROM TO", pane lyrics|queue, libraryTab NAME, railLabels,
+        // dock, prompt TITLE) count every frame of the window and its menus. queueAdd puts the first N tracks after
+        // the current one; pane shows that pane in the full view when it is open, else in the docked side panel or
+        // the panel beside the page; prompt opens a text prompt dialog
         function timed(action: string, arg: string): void {
+            if (["go", "open", "back", "expand"].indexOf(action) < 0) {
+                frameProbe.every = true;
+                frameProbe.tracked = null;
+                frameProbe.startTiming(frameProbe.window());
+                frameProbe.t0 = Date.now();
+                frameProbe.act(action, arg);
+                return;
+            }
+            frameProbe.every = false;
             const sample = frameProbe.sampler();
             const all = [];
             const walk = item => {
@@ -488,12 +649,10 @@ cat >>"$W/tree/shell.qml" <<'Q'
                     walk(child);
             };
             walk(frameProbe.window().contentItem);
-            const loaders = all.find(i => i.objectName === "keptHome").parent.children.filter(c => c.sourceComponent !== undefined);
+            const loaders = all.find(i => i.objectName === "pagePane").children.filter(c => c.sourceComponent !== undefined);
             frameProbe.tracked = () => JSON.stringify([sample(), loaders.map(l => [l.opacity, l.scale, l.visible, String(l.item)])]);
             frameProbe.samples = [frameProbe.tracked()];
-            frameProbe.times = [];
-            frameProbe.target = frameProbe.window();
-            frameProbe.target.frameSwapped.connect(frameProbe, frameProbe.swapped);
+            frameProbe.startTiming(frameProbe.window());
             frameProbe.t0 = Date.now();
             switch (action) {
             case "go":
@@ -515,13 +674,148 @@ cat >>"$W/tree/shell.qml" <<'Q'
         }
         // the ms from timed() to the first frame, then between the frames after it; the pause after the last one is not a gap
         function timedStop(): string {
-            frameProbe.target.frameSwapped.disconnect(frameProbe, frameProbe.swapped);
+            frameProbe.stopTiming();
             frameProbe.tracked = null;
+            if (frameProbe.every) {
+                // timedFrom has no t0: its action comes later, from the scenario
+                const t = (frameProbe.t0 ? [frameProbe.t0] : []).concat(frameProbe.times.slice().sort((a, b) => a - b));
+                return t.slice(1).map((x, i) => x - t[i]).join(" ");
+            }
             // up to the last frame in which something moved: a timer firing later repaints the idle window unchanged
             const s = frameProbe.samples;
             const moved = frameProbe.times.map((_, i) => s[i + 1] !== s[i]);
             const t = [frameProbe.t0].concat(frameProbe.times.slice(0, moved.lastIndexOf(true) + 1));
             return t.slice(1).map((x, i) => x - t[i]).join(" ");
+        }
+        // timedFrom(WINDOW): records like timed, without acting: main, or settings for the settings window. The scenario
+        // acts (click, pointer, wtype) and calls timedStop, whose gaps start at the first frame.
+        function timedFrom(window: string): void {
+            frameProbe.every = true;
+            frameProbe.tracked = null;
+            frameProbe.t0 = 0;
+            frameProbe.startTiming(frameProbe.windowOf(window));
+        }
+        // the ms since the last frame of the recording, or since it started
+        function sinceFrame(): int {
+            const last = frameProbe.times.length ? Math.max(...frameProbe.times) : frameProbe.t0 || frameProbe.started;
+            return Date.now() - last;
+        }
+        // how often the page's width and its scrolling view's width changed during the recording: "page view"
+        function timedLayouts(): string {
+            const l = frameProbe.layouts;
+            const changes = k => l.filter((x, i) => i > 0 && x[k] !== l[i - 1][k] && x[k] > 0 && l[i - 1][k] > 0).length;
+            return changes(0) + " " + changes(1);
+        }
+        // quietMs(WINDOW): ms since that window (main or settings) or a menu popup opened from it last presented a frame,
+        // -1 when the window doesn't exist. The first call starts watching, so session.sh makes it before a scenario runs.
+        function quietMs(window: string): int {
+            const w = frameProbe.windowOf(window);
+            if (!w)
+                return -1;
+            if (frameProbe.watched[window] !== w) {
+                frameProbe.watched[window] = w;
+                frameProbe.lastFrame[window] = Date.now();
+                w.frameSwapped.connect(() => {
+                    frameProbe.lastFrame[window] = Date.now();
+                });
+            }
+            // a popup is its own window: its frames count too, and one seen for the first time just opened
+            for (const menu of frameProbe.allMenus()) {
+                const popup = menu.opened ? menu.children.find(c => c.item)?.item?.contentItem?.Window.window : null;
+                // opened, with its window still on the way
+                if (menu.opened && !popup)
+                    return 0;
+                if (!popup || frameProbe.popups.indexOf(popup) >= 0)
+                    continue;
+                frameProbe.popups.push(popup);
+                frameProbe.lastFrame.popup = Date.now();
+                popup.frameSwapped.connect(() => {
+                    frameProbe.lastFrame.popup = Date.now();
+                });
+            }
+            return Date.now() - Math.max(frameProbe.lastFrame[window], frameProbe.lastFrame.popup ?? 0);
+        }
+        // idleStart(WINDOW) and idleStop(): the frames the main (or settings) window presented in between
+        function idleStart(window: string): void {
+            frameProbe.idleCount = 0;
+            frameProbe.idleTarget = frameProbe.windowOf(window);
+            frameProbe.idleTarget.frameSwapped.connect(frameProbe, frameProbe.idleFrame);
+        }
+        function idleStop(): int {
+            frameProbe.idleTarget.frameSwapped.disconnect(frameProbe, frameProbe.idleFrame);
+            return frameProbe.idleCount;
+        }
+        // act(ACTION, ARG): one of timed's newer actions, untimed
+        function act(action: string, arg: string): bool {
+            return frameProbe.act(action, arg);
+        }
+        // props(TYPE, PROP): JSON array of PROP over the visible items of the main and settings windows and the open
+        // menus whose type name starts with TYPE, or with ".NAME" that have a property NAME. A PROP ending in "*" is
+        // multiplied along the item's parents (opacity* is the opacity it is drawn with).
+        function props(type: string, prop: string): string {
+            const name = prop.replace(/\*$/, "");
+            const along = prop.endsWith("*");
+            const wanted = type.startsWith(".") ? i => i[type.slice(1)] !== undefined : i => String(i).startsWith(type);
+            const out = [];
+            const value = item => {
+                if (!along)
+                    return item[name];
+                let v = 1;
+                for (let i = item; i; i = i.parent)
+                    v *= i[name] ?? 1;
+                return v;
+            };
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (wanted(item))
+                    out.push(value(item));
+                for (const child of item.children)
+                    walk(child);
+            };
+            for (const root of frameProbe.roots())
+                walk(root);
+            return JSON.stringify(out);
+        }
+        // JSON array of PROP over the rows of the open menus; PROP* as in props
+        function menuRows(prop: string): string {
+            const name = prop.replace(/\*$/, "");
+            const out = [];
+            for (const menu of frameProbe.allMenus()) {
+                const popup = menu.opened ? menu.children.find(c => c.item)?.item : null;
+                const walk = item => {
+                    if (!item || !item.visible)
+                        return;
+                    if (item.entry !== undefined) {
+                        let v = item[name];
+                        if (prop.endsWith("*"))
+                            for (let i = item.parent; i; i = i.parent)
+                                v *= i[name] ?? 1;
+                        out.push(v);
+                        return;
+                    }
+                    for (const child of item.children)
+                        walk(child);
+                };
+                walk(popup?.contentItem);
+            }
+            return JSON.stringify(out);
+        }
+        // the smallest scale an item at window point X Y of the main (or settings) window is drawn with, its parents' included
+        function scaleAt(x: real, y: real, window: string): real {
+            let least = 1;
+            const walk = (item, scale) => {
+                if (!item || !item.visible)
+                    return;
+                const s = scale * item.scale;
+                const p = item.mapFromItem(null, x, y);
+                if (p.x >= 0 && p.y >= 0 && p.x <= item.width && p.y <= item.height)
+                    least = Math.min(least, s);
+                for (const child of item.children)
+                    walk(child, s);
+            };
+            walk(frameProbe.windowOf(window).contentItem, 1);
+            return Math.round(least * 1000) / 1000;
         }
         function popupsStart(): void {
             frameProbe.popupSamples = [];
@@ -547,6 +841,164 @@ cat >>"$W/tree/shell.qml" <<'Q'
             const row = frameProbe.firstIn(frameProbe.window().contentItem, i => i.visible && i.width > 0 && String(i).startsWith("TrackRow"));
             const p = row ? row.mapToItem(null, row.width / 2, row.height / 2) : null;
             return p ? Math.round(p.x) + " " + Math.round(p.y) : "";
+        }
+        // "header X" then one "LIBRARY X" per showing track row: the window x of the header cell labelled `label` and of
+        // each row's cell for the info line `line`
+        function columnXs(label: string, line: string): string {
+            const root = frameProbe.window().contentItem;
+            const out = [];
+            const head = frameProbe.firstIn(root, i => i.visible && i.width > 0 && i.label === label && i.key !== undefined && i.align !== undefined);
+            if (head)
+                out.push("header " + Math.round(head.mapToItem(null, 0, 0).x));
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (String(item).startsWith("TrackRow") && item.width > 0) {
+                    const cell = frameProbe.firstIn(item, i => i.visible && i.modelData?.line === line);
+                    if (cell)
+                        out.push((item.track?.library ?? "") + " " + Math.round(cell.mapToItem(null, 0, 0).x));
+                    return;
+                }
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(root);
+            return out.join("\n");
+        }
+        // one line "X Y W H" per visible item of the main window whose accessible name or text is `label`, in tree order,
+        // relative to the window: the rail entry before the tile of the same name
+        function namedAll(label: string): string {
+            const out = [];
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                // a button's own text label doesn't count again
+                if (item.width > 0 && (item.Accessible.name === label || (item.Accessible.name === "" && item.text === label && !String(item).startsWith("StyledText")))) {
+                    const p = item.mapToItem(null, 0, 0);
+                    out.push([p.x, p.y, item.width, item.height].map(Math.round).join(" "));
+                }
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(frameProbe.window().contentItem);
+            return out.join("\n");
+        }
+        // "X Y": the centre of the first visible item named `label` inside the first visible item with that objectName, "" when none
+        function namedUnder(objectName: string, label: string): string {
+            const root = frameProbe.firstIn(frameProbe.window().contentItem, i => i.visible && i.objectName === objectName);
+            const item = root ? frameProbe.firstIn(root, i => i.visible && i.width > 0 && (i.Accessible.name === label || i.text === label)) : null;
+            const p = item ? item.mapToItem(null, item.width / 2, item.height / 2) : null;
+            return p ? Math.round(p.x) + " " + Math.round(p.y) : "";
+        }
+        // one line "caption X Y W H showsArt" per visible Speed dial tile, relative to the window
+        function dialTiles(): string {
+            const out = [];
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (item.caption !== undefined && item.showsArt !== undefined) {
+                    const p = item.mapToItem(null, 0, 0);
+                    out.push([item.caption, Math.round(p.x), Math.round(p.y), Math.round(item.width), Math.round(item.height), item.showsArt].join(" "));
+                }
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(frameProbe.window().contentItem);
+            return out.join("\n");
+        }
+        // the navigation entry that shows as selected: "kind:target", "" when none
+        function navLit(): string {
+            const e = Router.navEntries[Router.navIndex];
+            return e ? e.kind + ":" + e.target : "";
+        }
+        // the first visible page tint: "shown HSV-saturation", "" when none
+        function tint(): string {
+            const item = frameProbe.firstIn(frameProbe.window().contentItem, i => i.visible && String(i).startsWith("PageTint"));
+            return item ? "shown " + item.tint.hsvSaturation.toFixed(2) : "";
+        }
+        // the titles of the visible tiles that carry the playing plate, separated by ";"
+        function playingTiles(): string {
+            const out = [];
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (String(item).startsWith("MediaTile") && item.playing && item.color.a > 0)
+                    out.push(item.item?.title ?? item.item?.name);
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(frameProbe.window().contentItem);
+            return out.join(";");
+        }
+        // the largest horizontal offset of the page's visible carousels
+        function carouselX(): real {
+            const lists = [];
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (String(item).startsWith("DHorizontalList"))
+                    lists.push(item);
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(Router.pageScroll?.view.contentItem);
+            return Math.max(-1, ...lists.map(l => Math.round(l.contentX - l.originX)));
+        }
+        // the title of the tile or row at the top of the page's list or grid once the page's header is scrolled away, "" when none
+        function topItem(): string {
+            const view = Router.pageScroll?.view;
+            const row = view ? view.itemAt(view.contentX + view.width / 4, Math.max(view.contentY, view.originY + (view.headerItem?.height ?? 0)) + 4) : null;
+            const it = row?.track ?? row?.item ?? row?.modelData ?? null;
+            return it ? it.title ?? it.name ?? "" : "";
+        }
+        // "X Y W H" of the first visible detail hero (an album's cover and facts) relative to the window, "" when none
+        function heroRect(): string {
+            const hero = frameProbe.firstIn(frameProbe.window().contentItem, i => i.visible && String(i).startsWith("DetailHero"));
+            const p = hero ? hero.mapToItem(null, 0, 0) : null;
+            return p ? [p.x, p.y, hero.width, hero.height].map(Math.round).join(" ") : "";
+        }
+        // the app setting `name` as JSON
+        function prefValue(name: string): string {
+            return JSON.stringify(SettingsData[name]);
+        }
+        // sets SettingsData[name] to the JSON value; names SettingsData doesn't have are ignored
+        function pref(name: string, json: string): void {
+            if (name in SettingsData)
+                SettingsData[name] = JSON.parse(json);
+        }
+        // "X Y W H enabled" of the first visible item with that objectName, in the main window then the settings
+        // window, relative to that window's top-left corner; "" when none shows
+        function rect(objectName: string): string {
+            const wanted = i => i.visible && i.objectName === objectName;
+            const main = frameProbe.window().contentItem;
+            let root = main;
+            let hit = frameProbe.firstIn(main, wanted);
+            if (!hit) {
+                root = settingsLoader.item?.contentItem?.Window.window?.contentItem;
+                hit = root ? frameProbe.firstIn(root, wanted) : null;
+            }
+            if (!hit)
+                return "";
+            const p = hit.mapToItem(root, 0, 0);
+            return [p.x, p.y, hit.width, hit.height].map(Math.round).join(" ") + " " + hit.enabled;
+        }
+        // the layout box of every visible transport button of the main window, "name x y w h" per line, in window
+        // coordinates and ignoring the button's own scale: a press that moves or resizes a neighbour shows here
+        function transportBoxes(): string {
+            const root = frameProbe.window().contentItem;
+            const out = [];
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (item.baseWidth !== undefined && item.contentMinWidth !== undefined) {
+                    const p = item.parent.mapToItem(root, item.x, item.y);
+                    out.push([item.objectName || "button", p.x, p.y, item.width, item.height].map(v => typeof v === "number" ? Math.round(v * 100) / 100 : v).join(" "));
+                }
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(root);
+            return out.join(";");
         }
         // "X Y": the centre of the first visible item of the main window whose tooltip is `label`, "" when none
         function pagePoint(label: string): string {
@@ -709,10 +1161,10 @@ cat >>"$W/tree/shell.qml" <<'Q'
                 paneLook: look
             });
         }
-        function coverShape(shape: string): void {
-            const surface = JSON.parse(JSON.stringify(UiConfig.surface("fullBento")));
-            surface.zones.cover[0].options.shape = shape;
-            UiConfig.setSurface("fullBento", surface);
+        function coverShape(id: string, shape: string): void {
+            const surface = JSON.parse(JSON.stringify(UiConfig.surface(id)));
+            surface.zones.cover.find(i => i.type === "cover").options.shape = shape;
+            UiConfig.setSurface(id, surface);
         }
         function artColorMode(mode: string): void {
             SettingsData.artColorMode = mode;
@@ -746,6 +1198,10 @@ cat >>"$W/tree/shell.qml" <<'Q'
         function surface(id: string, json: string): void {
             UiConfig.setSurface(id, JSON.parse(json));
         }
+        // the element types of one zone of a surface in order: ask zoneOrder bar left
+        function zoneOrder(surface: string, zone: string): string {
+            return UiConfig.surface(surface).zones[zone].map(i => i.type).join(" ");
+        }
         function addElement(surface: string, zone: string, json: string): void {
             const zones = JSON.parse(JSON.stringify(UiConfig.surface(surface).zones));
             zones[zone].push(Object.assign({
@@ -756,6 +1212,60 @@ cat >>"$W/tree/shell.qml" <<'Q'
             UiConfig.setSurface(surface, {
                 zones: zones
             });
+        }
+        function nowPlayingPatch(json: string): void {
+            UiConfig.setNowPlaying(JSON.parse(json));
+        }
+        function pageEndInset(px: real): void {
+            Router.pageEndInset = px;
+        }
+        // the colour Theme[name] as #rrggbb
+        function themeColor(name: string): string {
+            return Qt.color(Theme[name]).toString();
+        }
+        // the text of the first visible item with that objectName in the main window, "" when none
+        function objectText(objectName: string): string {
+            const hit = frameProbe.firstIn(frameProbe.window().contentItem, i => i.visible && i.objectName === objectName);
+            return hit ? String(hit.text) : "";
+        }
+        // how many visible items of the main window have that objectName
+        function countObjects(objectName: string): int {
+            let n = 0;
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (item.objectName === objectName)
+                    n++;
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(frameProbe.window().contentItem);
+            return n;
+        }
+        // one line "X Y W H chosen" per visible Base color swatch of the settings window, in window coordinates
+        function swatches(): string {
+            const out = [];
+            const root = settingsLoader.item?.contentItem?.Window.window?.contentItem;
+            const walk = item => {
+                if (!item || !item.visible)
+                    return;
+                if (item.objectName === "swatch") {
+                    const p = item.mapToItem(root, 0, 0);
+                    out.push([p.x, p.y, item.width, item.height].map(Math.round).join(" ") + " " + item.chosen);
+                }
+                for (const child of item.children)
+                    walk(child);
+            };
+            walk(root);
+            return out.join("\n");
+        }
+        // moves the focus into the settings window's search field
+        function settingsFocusSearch(): void {
+            settingsLoader.item?.focusSearch();
+        }
+        // one line "page title" per result of the settings search
+        function settingsResults(): string {
+            return (settingsLoader.item?.searchResults ?? []).map(e => e.page + " " + e.title).join("\n");
         }
     }
 }
@@ -809,14 +1319,24 @@ fi
 # Icon lookups only cost what they cost on a real desktop with a real theme.
 [ -f "$HOME/.config/qtengine/config.json" ] && cp "$HOME/.config/qtengine/config.json" "$W/config/qtengine/"
 
+# A long scenario sets its own limit with a "# headless-timeout: SECONDS" line.
+line=$(grep -m1 '^# headless-timeout:' "$scenario" || true)
+limit=$(sed 's/^# headless-timeout:[[:space:]]*//; s/[[:space:]]*$//' <<<"$line")
+case $limit in
+'' | *[!0-9]*)
+    [ -n "$line" ] && echo "headless: ignoring '# headless-timeout: $limit' in $scenario, not a number" >&2
+    limit=420
+    ;;
+esac
+
 # The dead proxy keeps lyrics providers and artist lookups off the network (localhost, the fake server, bypasses it). Switching the lyrics setting off instead would drop the menu rows the lyrics scenario checks.
 env -i LANG=C.UTF-8 USER="$USER" HOME="$W/home" PATH="$W/bin:$repo/core/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$W/rt" \
     XDG_CONFIG_HOME="$W/config" XDG_STATE_HOME="$W/state" XDG_CACHE_HOME="$W/cache" XDG_DATA_HOME="$W/data" \
     HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
-    XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/share}" QT_QPA_PLATFORMTHEME=qtengine DPLAYER_WINRULES=off DPLAYER_CAST=off DPLAYER_BACKEND="${DPLAYER_BACKEND:-}" DPLAYER_QS_CHILD="${DPLAYER_QS_CHILD:-}" \
+    XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/share}" QT_QPA_PLATFORMTHEME=qtengine DPLAYER_WINRULES=off DPLAYER_CAST=off DPLAYER_BACKEND="${DPLAYER_BACKEND:-}" \
     DPLAYER_DISABLE_HOT_RELOAD=1 HYPRLAND_NO_SD_NOTIFY=1 HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_CRASHREPORTER=1 \
-    W="$W" LIB="$here/lib.sh" SCENARIO="$scenario" SERVER="${SERVER:-}" GAP_MAX="${GAP_MAX:-}" SEEN_MAX="${SEEN_MAX:-}" DELAY="${DELAY:-}" SETTLE="${SETTLE:-}" \
-    timeout -k 30 "${HEADLESS_TIMEOUT:-420}" dbus-run-session -- bash "$here/session.sh"
+    W="$W" LIB="$here/lib.sh" SCENARIO="$scenario" SERVER="${SERVER:-}" GAP_MAX="${GAP_MAX:-}" SEEN_MAX="${SEEN_MAX:-}" DELAY="${DELAY:-}" SETTLE="${SETTLE:-}" FEEL_LEGS="${FEEL_LEGS:-}" FEEL_SPEED="${FEEL_SPEED:-}" HEADLESS_PROFILE="${HEADLESS_PROFILE:-}" \
+    timeout -k 30 "${HEADLESS_TIMEOUT:-$limit}" dbus-run-session -- bash "$here/session.sh"
 status=$?
 
 log="$W/out/ui.log"

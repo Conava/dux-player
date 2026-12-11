@@ -39,15 +39,9 @@ Loader {
     // the transport fills its row, the play button wider (Bento)
     property bool fill: false
     property real weight: 1
-    // the spring-animated weight of a filling transport button
-    property real liveWeight: weight
-    // previous / play / next outside a filled row: the pressed one widens, its direct neighbours give the width back
-    readonly property bool slides: ["previous", "playPause", "next"].indexOf(elementId) >= 0 && !fills && !grouped
-    // what this button grows by while pressed (it sets it), and the shift the zone asks of it (-grow / neighbours for
-    // a neighbour of the pressed one)
-    readonly property Springy springy: item as Springy
-    property real pressGrow: 0
-    property real widthShift: 0
+    // previous / play / next outside a filled row, at their own width
+    readonly property bool ownWidth: ["previous", "playPause", "next"].indexOf(elementId) >= 0 && !fills && !grouped
+    readonly property TransportButton transport: item as TransportButton
 
     readonly property var track: PlayerService.current
     readonly property bool transportId: ["shuffle", "previous", "playPause", "next", "repeat"].indexOf(elementId) >= 0
@@ -89,8 +83,8 @@ Loader {
     readonly property bool fills: fill && (sourceComponent === button || sourceComponent === playPause)
     readonly property bool fillsWidth: elementId === "seekbar" || elementId === "lyricLine" || fills || elementId === "spacer" && options.size === "fill"
     // a sliding transport button asks its row for its width, since a Loader overwrites the item's own
-    readonly property real preferredWidth: elementId === "lyricLine" ? PlayerMetrics.barInfoWidths[options.width ?? "m"] : fills ? Theme.minimumTouchTargetSize * liveWeight : slides && springy ? springy.baseWidth + springy.shift : -1
-    readonly property real minimumWidth: elementId === "seekbar" ? PlayerMetrics.barSeekMinWidth : elementId === "lyricLine" ? 0 : fills ? Theme.iconSizeMedium + Theme.spacingXS * 2 : -1
+    readonly property real preferredWidth: elementId === "lyricLine" ? PlayerMetrics.barInfoWidths[options.width ?? "m"] : fills ? Theme.minimumTouchTargetSize * weight : ownWidth && transport ? transport.baseWidth : -1
+    readonly property real minimumWidth: elementId === "seekbar" ? PlayerMetrics.barSeekMinWidth : elementId === "lyricLine" ? 0 : fills ? Math.max(Theme.iconSizeMedium + Theme.spacingXS * 2, transport?.contentMinWidth ?? 0) : -1
     // the zone decides (NowPlayingZone.shows): a cast target only while casting, an album only when there is one
     property bool shown: true
     // the row's width, for the device chip's share of it
@@ -140,48 +134,38 @@ Loader {
         return button;
     }
 
-    // the shell's transport press: the pressed button widens a little on a spring
-    component Springy: DIconButton {
-        id: springy
-        readonly property real targetWeight: root.weight * (pressed ? PlayerMetrics.mediaTransportPressScale : 1)
-        readonly property real baseWidth: root.grouped ? root.groupWidth : root.look === "transport" && !root.fills ? Math.round(buttonSize * root.weight) : iconSize + horizontalInset * 2
-        // the width the press gives or takes; it eases, the zone's total stays put
-        property real shift: root.slides ? root.widthShift : 0
+    component TransportButton: DIconButton {
+        id: transport
+        // a play button with its label sets these: the content's width, which the button never goes below
+        property real contentWidth: iconSize
+        property bool labelled: false
+        readonly property real contentMinWidth: labelled ? contentWidth + horizontalInset * 2 : 0
+        readonly property real baseWidth: Math.max(contentMinWidth, root.grouped ? root.groupWidth : root.look === "transport" && !root.fills ? Math.round(buttonSize * root.weight) : iconSize + horizontalInset * 2)
         // Bento's buttons outside a filled row: round, play wider
-        width: baseWidth + shift
-        Behavior on shift {
+        width: baseWidth
+        // Qt takes a quick second click as a double-click and sends no clicked for it; skipping fast needs both
+        onDoubleClicked: click()
+        topLeftRadius: root.corner(transport, root.groupStart)
+        bottomLeftRadius: root.corner(transport, root.groupStart)
+        topRightRadius: root.corner(transport, root.groupEnd)
+        bottomRightRadius: root.corner(transport, root.groupEnd)
+    }
+
+    // both play button labels stay laid out and trade opacity, so the width never changes
+    component StateText: StyledText {
+        required property bool shownWhen
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        font.weight: Theme.fontWeightMedium
+        wrapMode: Text.NoWrap
+        opacity: shownWhen ? 1 : 0
+
+        Behavior on opacity {
             enabled: Theme.animationsEnabled
             DC.DAnim {
-                duration: Theme.expressiveDurations.expressiveFastSpatial
-                easing.bezierCurve: Theme.expressiveCurves.expressiveFastSpatial
+                duration: Theme.expressiveDurations.expressiveFastEffects
+                easing.bezierCurve: Theme.expressiveCurves.expressiveFastEffects
             }
-        }
-        Binding {
-            target: root
-            property: "pressGrow"
-            value: springy.pressed ? Math.round(springy.baseWidth * (PlayerMetrics.mediaTransportPressScale - 1)) : 0
-            when: root.slides
-        }
-        topLeftRadius: root.corner(springy, root.groupStart)
-        bottomLeftRadius: root.corner(springy, root.groupStart)
-        topRightRadius: root.corner(springy, root.groupEnd)
-        bottomRightRadius: root.corner(springy, root.groupEnd)
-        onTargetWeightChanged: spring.retarget(targetWeight)
-
-        Binding {
-            target: root
-            property: "liveWeight"
-            value: spring.value
-            when: root.fills
-        }
-
-        DC.SpringMotion {
-            id: spring
-            readonly property var preset: Theme.springPreset("fast", Theme.expressiveDurations.expressiveFastSpatial)
-            enabled: root.fills && springy.visible && !Theme.springMotionDisabled
-            stiffness: preset.stiffness
-            damping: preset.damping
-            Component.onCompleted: snapTo(springy.targetWeight)
         }
     }
 
@@ -205,6 +189,7 @@ Loader {
                 AlbumArt {
                     anchors.fill: parent
                     item: root.track
+                    handoff: true
                 }
             }
         }
@@ -565,8 +550,9 @@ Loader {
                 radius: Theme.fullRadius(width, height)
                 iconName: PlayerService.muted || PlayerService.volume === 0 ? "volume_off" : PlayerService.volume < 0.5 ? "volume_down" : "volume_up"
                 iconColor: PlayerService.muted ? ArtColors.textVariant : ArtColors.text
-                tooltipText: I18n.tr("Volume", "audio volume: settings section, slider") + ": " + Math.round(PlayerService.volume * 100) + "%"
-                Accessible.name: tooltipText
+                readonly property string volumeName: I18n.tr("Volume", "audio volume: settings section, slider") + ": " + Math.round(PlayerService.volume * 100) + "%"
+                tooltipText: panel.visible ? "" : volumeName
+                Accessible.name: volumeName
                 onClicked: panel.show()
 
                 MouseArea {
@@ -713,8 +699,16 @@ Loader {
 
     Component {
         id: playPause
-        Springy {
+        TransportButton {
+            id: playButton
+            objectName: "playPause"
             readonly property bool bento: root.look === "transport"
+            readonly property bool withLabel: root.options.label === true
+            readonly property real labelSize: buttonSize >= Theme.buttonHeightM ? Theme.fontSizeLarge : Theme.fontSizeMedium
+            // the wider of the two labels, so the button keeps its width on play and pause
+            readonly property real labelWidth: withLabel ? Math.max(playMeasure.implicitWidth, pauseMeasure.implicitWidth) : 0
+            labelled: withLabel
+            contentWidth: iconSize + labelRow.spacing + labelWidth
             size: root.size
             widthMode: "wide"
             variant: "filled"
@@ -728,7 +722,7 @@ Loader {
             containerColor: ArtColors.accent
             contentColor: ArtColors.onAccent
             // a stream still being looked up shows the loading indicator instead of a position that stands still
-            iconName: PlayerService.loading ? "" : PlayerService.playing ? "pause" : "play_arrow"
+            iconName: PlayerService.loading || withLabel ? "" : PlayerService.playing ? "pause" : "play_arrow"
             iconFilled: true
             iconSize: Math.round((root.size === "m" ? Theme.iconSizeLarge : Theme.iconSize) * root.iconScale)
             enabled: PlayerService.current !== null
@@ -736,18 +730,81 @@ Loader {
             tooltipText: Accessible.name
             onClicked: PlayerService.toggle()
 
+            StyledText {
+                id: playMeasure
+                visible: false
+                text: I18n.tr("Play", "button that starts playback")
+                font.pixelSize: playButton.labelSize
+                font.weight: Theme.fontWeightMedium
+                wrapMode: Text.NoWrap
+            }
+
+            StyledText {
+                id: pauseMeasure
+                visible: false
+                text: I18n.tr("Pause", "transport button")
+                font.pixelSize: playButton.labelSize
+                font.weight: Theme.fontWeightMedium
+                wrapMode: Text.NoWrap
+            }
+
             DLoadingIndicator {
                 anchors.centerIn: parent
-                visible: PlayerService.loading
+                visible: PlayerService.loading && !playButton.withLabel
                 size: parent.iconSize
                 color: parent.contentColor
+            }
+
+            Row {
+                id: labelRow
+                anchors.centerIn: parent
+                spacing: Theme.spacingS
+                visible: playButton.withLabel
+                Item {
+                    width: playButton.iconSize
+                    height: playButton.iconSize
+                    anchors.verticalCenter: parent.verticalCenter
+                    DIcon {
+                        visible: !PlayerService.loading
+                        name: PlayerService.playing ? "pause" : "play_arrow"
+                        size: playButton.iconSize
+                        filled: true
+                        color: playButton.enabled ? playButton.contentColor : Theme.onSurface_38
+                    }
+                    DLoadingIndicator {
+                        anchors.centerIn: parent
+                        visible: PlayerService.loading
+                        size: playButton.iconSize
+                        color: playButton.contentColor
+                    }
+                }
+                Item {
+                    width: playButton.labelWidth
+                    height: playPlain.implicitHeight
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    StateText {
+                        id: playPlain
+                        shownWhen: !PlayerService.playing
+                        font.pixelSize: playButton.labelSize
+                        color: playButton.enabled ? playButton.contentColor : Theme.onSurface_38
+                        text: I18n.tr("Play", "button that starts playback")
+                    }
+
+                    StateText {
+                        shownWhen: PlayerService.playing
+                        font.pixelSize: playButton.labelSize
+                        color: playButton.enabled ? playButton.contentColor : Theme.onSurface_38
+                        text: I18n.tr("Pause", "transport button")
+                    }
+                }
             }
         }
     }
 
     Component {
         id: button
-        Springy {
+        TransportButton {
             id: elementButton
             readonly property string id_: root.elementId
             readonly property bool bento: root.look === "transport"

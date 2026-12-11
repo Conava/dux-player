@@ -49,6 +49,11 @@ Pages, columns and the full view can be customized.
 
 ## Features
 - Local libraries (several folders, indexed and watched) and any number of server libraries; Jellyfin also signs in with Quick Connect, so no password is stored
+- Adding a library refuses a folder that doesn't exist or is already in a library, and a server account that is already added; a server address without `https://` or `http://` is tried with both, and a server that can't be reached during a sync shows Server unreachable with Try again
+- Files without an ALBUMARTIST tag are grouped by album title within their folder: one artist on every track is the album's artist, a lead artist with guests ("feat.", "&") keeps the album under the lead, and mixed artists or a COMPILATION tag make it a Various Artists album. Files without an ALBUM tag form an album named after their folder. Favorites, ratings and plays follow a regrouped album
+- Genres are merged across case and accents ("Rock" and "rock" are one genre) and split on ";" and on several GENRE tags; "/" is kept, as in R&B/Soul
+- Search ignores case and accents ("bjork" finds Björk), finds each word in any field ("daft lose" finds "Lose Yourself Tonight" by Daft Robots) and ranks exact, then starting, then contained matches first, titles above albums and artists
+- Album track lists show each track's artist; server tracks show a cloud only while their server is down
 - Local playlists that mix tracks from any library, plus server native playlists; add a track to several at once and see which ones hold it
 - Downloads in Settings keep server tracks on the device: rules for favorites, recently or most played tracks and everything cover all servers or one, rules for an album, artist or playlist cover that one; a size limit, and the next songs preload for a seamless experience. Favorites and ratings set while a server is unreachable are sent once it is back
 - Each server library's downloaded tracks are listed in Downloads, where a track can be deleted, or deleted and excluded so no rule downloads it again until Download again
@@ -57,12 +62,15 @@ Pages, columns and the full view can be customized.
 - Optional synced lyrics with word-by-word fill, in the full view and as one line in the bar, on by default, with a choice of source (each with what the timing match to the audio found and changed) and a timing offset per song of up to ±10 s that holds for the lyrics it was set against (also `dplayer lyrics offset 2` to set it, `+0.5` or `-0.5` to move it; a signed number always moves it), scrobbling (to ListenBrainz, Last.fm and the server), casting through [dux-cast](https://github.com/Conava/dux-cast)
 - Back and forward through the pages with Alt+Left and Alt+Right or the mouse side buttons; each page returns to where you had scrolled
 - Keeps playing with the window closed; MPRIS, a tray icon and a CLI (`dplayer play`, `dplayer next`, …) for keybinds
+- MPRIS shows the playback speed as Rate and sets it from 0.5 to 2 when the player can change speed (mpv); the speed set there is saved like the one in the app
+- `dplayer mute`, `dplayer repeat` and `dplayer continue` refuse an unknown argument and name the valid ones; `dplayer volume` takes 0 to 100 (up to 130 with Allow volume above 100% in Settings → Playback) and says when it capped a level; `dplayer queue` names where the queue came from and each track's library
 - Phones can control the player over the network through KDE Connect or GSConnect (through MPRIS), until a LAN remote exists
 - `dplayer watch` and `dplayer status --format` for status bars and scripts
 - `dplayer play <folder>` skips files it can't read and says how many
 - Save the queue as a new local playlist from the queue menu (Add to playlist…), or with `dplayer queue save <name>`
 - Play history is kept for 1, 3 or 6 months, 1 or 5 years, or forever, set in Settings → Playback
 - Optional Discord Rich Presence for the playing track, off by default, with templates for its two lines and the image's tooltip, the album cover from Last.fm or MusicBrainz in place of the app logo (off by default) and a preview of the card, in Settings → Integrations
+- `dplayer continue similar|random|off` sets how the current queue continues when it runs out, like the queue header's switch
 - `dplayer sleep after <number>` stops when a queue entry ends, numbered as `dplayer queue` lists it; a rule behind the current track is dropped unless repeat all is on, and while casting the receiver gets the queue only up to that entry
 - Text templates for a now-playing line and for custom columns in track lists; each column has its own title, Sort by field and width (small, medium or large, or drag the border between two columns; Length takes the three sizes only)
 - Filter rules for track, album and artist pages: match all or any of a list of conditions on fields such as genre, library, rating, year, length, plays, date added and last played
@@ -72,11 +80,20 @@ Pages, columns and the full view can be customized.
 - Keep a single song on the device for offline play, from its menu; track tiles can open the album instead of playing; `dplayer keep library:id…` and `dplayer unkeep library:id…` do the same from the CLI
 - When a track has no lyrics, the full view can fall back to the cover
 - Now-playing bar, side panel and full view in Bento or Material design, with arrangeable elements, also in lines above and below the seekbar, a customizable home page and track lists, custom pages with their own rules, columns, limit, random order, grouping and icon, and searchable settings
-- Density sets the spacing of lists, tiles, sections and navigation; colors from the cover are off, for now playing only or for the whole app, in Settings → Appearance
+- Density sets the spacing of lists, tiles, sections and navigation; Color from the cover is off, for now playing only or for the whole app, in Settings → Appearance, and gives neutral colors for grey, black or white covers; with From a color, Palette style picks Tonal spot, Vibrant, Expressive, Neutral or Monochrome
+- Home shelves include Speed dial (shuffle all and pinned entries) and Genres (chips for the genres with the most albums); Library is a navigation entry with Albums, Artists, Tracks and Genres tabs
+- Statistics is a navigation entry, hidden until shown in Settings → Pages: this device's plays per local day, top artists and genres over the last 7, 14 or 30 days (IPC method `history.stats`, `days` 1 to 366, default 7)
+- Settings → Pages: Page header (Plain or Cover tint, for album, artist and playlist pages), Album page (Stacked or Side by side on wide pages), Letter index (a jump column beside name-sorted lists, on by default) and, in a playlists page's edit mode, Collection tiles
+- Player look in Settings → Now playing: Card, Attached or Floating; Floating is a pill with the cover in a progress ring, the title, favorite, the lyrics and queue panels and the transport; the ring or the title opens the full view. Floating applies to the bottom bar
+- Elements can sit Across the top of the bar, and the play button can Show label
+- The queue header shows Playing from and the Continue playing switch, which uses the random or similar mode from Settings (similar when that is off); switching it off stops continuing for the current queue only (IPC `queue.continue` with mode `off`). Settings → Now playing → Queue header turns it off. Clear in the queue header follows When removing in Settings → General: Offer undo, Ask first or None
+- The full view can show a Blurred cover background and Lyrics and queue tabs in its card; Lyrics has Blur other lines to focus the current one
+- Without title bars (Settings → Appearance → Title bars) the settings window has a handle to move it and a close button, and on narrow windows Back returns to the section list
+- Motion follows the shell's animation speed and reduce motion setting
 
 ## Requirements
 
-- dux-qt-base (`libdux-qt-base.so.0`), or [Quickshell](https://quickshell.org) with Qt 6 as the fallback when the library is missing or fails to load; `DPLAYER_QS_CHILD=1` forces Quickshell
+- dux-qt-base (`libdux-qt-base.so.0`)
 - Recommended: mpv 0.38 or newer. Without it a built-in player plays FLAC, MP3, Ogg Vorbis, Opus, WAV and AIFF through PulseAudio or PipeWire (pipewire-pulse), but not AAC/M4A, ALAC, WavPack, APE or Musepack files; it has no crossfade, speed control, equalizer or several outputs at once, and can't seek in a track the server converts while it plays
 - Go 1.27 to build
 - Optional: ffmpeg (loudness and silence measurement, matching lyrics timing to the audio), PipeWire with WirePlumber (multiple outputs, equalizer, system volume), a Secret Service keyring (server passwords and sign-in tokens), `cast-helper` 0.2.0 or newer (casting), the Discord desktop client (Rich Presence), a CJK font such as Noto Sans CJK (Chinese, Japanese and Korean text)
@@ -87,6 +104,7 @@ Pages, columns and the full view can be customized.
 git clone --recursive https://github.com/Conava/dux-player
 cd dux-player
 make run      # build and run against the QML in this checkout, with hot reload
+make run-default  # the same with a first start's settings and the real libraries; the real config stays as it is
 ```
 
 To install it as a regular application for your user:
@@ -111,12 +129,16 @@ These keys are fixed. Space, the arrows and F leave a text field or a control re
 
 | | |
 |---|---|
-| Space | Play or pause. |
+| Space, Ctrl+Space | Play or pause. Ctrl+Space also works in a text field. |
 | Left, Right | Seek back or forward 5 seconds. |
 | Ctrl+Left, Ctrl+Right | Previous or next track. |
 | F | Open or close the full now playing view. |
+| Ctrl+, | Open the settings. |
+| Escape | Close the dialog, menu or view opened last. |
 | Alt+Left, Alt+Right | Back or forward through the pages. |
 | Mouse side buttons | Back or forward through the pages. |
+
+Search this page (Ctrl+F) and Search everything (Ctrl+Shift+F) can be changed in Settings → General → Keyboard shortcuts, which also lists the fixed keys.
 
 ## Text templates
 

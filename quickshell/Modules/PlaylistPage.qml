@@ -4,6 +4,7 @@ import QtQuick
 import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
+import qs.Widgets
 import "../Common/Format.js" as Format
 import "../Services/Catalog.js" as Catalog
 
@@ -54,6 +55,18 @@ Item {
     readonly property bool notFound: PlayerService.playlistMissing(playlistId)
     readonly property string reorderBlocker: PlayerService.whyNot("playlistReorder", playlist)
 
+    // the cover the collage starts with, as PlaylistCover picks it
+    readonly property var tintItem: {
+        const cover = playlist?.cover ?? {
+            "type": "auto"
+        };
+        if (cover.type === "shape")
+            return null;
+        if (cover.type === "art")
+            return PlayerService.track(cover);
+        return playlist?.loaded === false ? playlist.mosaic?.[0] ?? null : tracks[0] ?? null;
+    }
+
     // playlists fetch their tracks when opened; a loaded one is kept current by the playlists events
     onPlaylistIdChanged: {
         filterText = "";
@@ -79,6 +92,9 @@ Item {
     }
 
     component Header: Column {
+        id: header
+        // the list under this header, for its sort button
+        property TrackList sortList: null
         width: parent?.width ?? 0
         spacing: PlayerMetrics.sectionSpacing
         bottomPadding: PlayerMetrics.sectionSpacing
@@ -157,28 +173,33 @@ Item {
                 color: Theme.surfaceVariantText
             }
 
-            PlayButtons {
+            TrackListHeaderRow {
+                list: header.sortList
                 topPadding: Theme.spacingS
-                note: download.blocker
-                enabled: root.tracks.length > 0
-                onPlay: shuffle => {
-                    // a search plays what it found
-                    const ctx = {
-                        "type": "playlist",
-                        "id": root.playlist.id
-                    };
-                    if (root.filtering && shuffle)
-                        PlayerService.shuffleTracks(root.shownTracks, ctx, true);
-                    else if (root.filtering)
-                        PlayerService.playTracks(root.shownTracks, 0, ctx);
-                    else
-                        PlayerService.playPlaylist(root.playlist.id, shuffle);
-                }
+                buttonHeight: Theme.buttonHeightM
 
-                DownloadButton {
-                    id: download
-                    kind: "playlist"
-                    item: root.playlist
+                PlayButtons {
+                    note: download.blocker
+                    enabled: root.tracks.length > 0
+                    onPlay: shuffle => {
+                        // a search plays what it found
+                        const ctx = {
+                            "type": "playlist",
+                            "id": root.playlist.id
+                        };
+                        if (root.filtering && shuffle)
+                            PlayerService.shuffleTracks(root.shownTracks, ctx, true);
+                        else if (root.filtering)
+                            PlayerService.playTracks(root.shownTracks, 0, ctx);
+                        else
+                            PlayerService.playPlaylist(root.playlist.id, shuffle);
+                    }
+
+                    DownloadButton {
+                        id: download
+                        kind: "playlist"
+                        item: root.playlist
+                    }
                 }
             }
         }
@@ -212,7 +233,13 @@ Item {
         }
     }
 
+    PageTint {
+        seed: root.editing || root.notFound || !root.tintItem ? "" : PlayerService.coverColor(root.tintItem)
+        scroll: trackList.view.contentY - trackList.view.originY
+    }
+
     TrackList {
+        id: trackList
         anchors.fill: parent
         anchors.leftMargin: PlayerMetrics.pagePadding
         anchors.rightMargin: PlayerMetrics.pagePadding
@@ -231,50 +258,62 @@ Item {
         onSortRequested: key => root.sortBy(key)
         onColumnsResized: sizes => UiConfig.setColumnSizes(sizes, "playlist", root.playlistId, null, root.editing && Router.editScope === 1)
         header: Component {
-            Header {}
+            Header {
+                sortList: trackList
+            }
         }
     }
 
-    DFlickable {
-        id: reorderFlick
+    // built only while reordering: it holds a second copy of the header
+    Loader {
         anchors.fill: parent
         anchors.leftMargin: PlayerMetrics.pagePadding
         anchors.rightMargin: PlayerMetrics.pagePadding
-        visible: root.reordering
-        contentWidth: width
-        contentHeight: reorderColumn.height + PlayerMetrics.pagePadding
-        clip: true
+        active: root.reordering
+        visible: active
+        sourceComponent: reorderView
+    }
 
-        Column {
-            id: reorderColumn
-            width: reorderFlick.width
+    Component {
+        id: reorderView
 
-            Header {}
+        DFlickable {
+            id: reorderFlick
+            contentWidth: width
+            contentHeight: reorderColumn.height + PlayerMetrics.pagePadding + Router.pageEndInset
+            clip: true
 
-            DReorderList {
-                id: reorder
-                width: parent.width
-                flickable: reorderFlick
-                model: root.reordering ? root.tracks : []
-                onReordered: indices => PlayerService.reorderPlaylist(root.playlist.id, indices)
+            Column {
+                id: reorderColumn
+                width: reorderFlick.width
 
-                delegate: ReorderRow {
-                    id: entry
-                    required property var modelData
-                    view: reorder
-                    label: modelData.title
+                Header {}
 
-                    StyledText {
-                        anchors.left: entry.handle.right
-                        anchors.leftMargin: Theme.spacingS
-                        anchors.right: parent.right
-                        anchors.rightMargin: Theme.spacingL
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: Phrases.join(entry.modelData.title, entry.modelData.artist)
-                        font.pixelSize: Theme.fontSizeMedium
-                        color: entry.contentColor
-                        elide: Text.ElideRight
-                        wrapMode: Text.NoWrap
+                DReorderList {
+                    id: reorder
+                    width: parent.width
+                    flickable: reorderFlick
+                    model: root.tracks
+                    onReordered: indices => PlayerService.reorderPlaylist(root.playlist.id, indices)
+
+                    delegate: ReorderRow {
+                        id: entry
+                        required property var modelData
+                        view: reorder
+                        label: modelData.title
+
+                        StyledText {
+                            anchors.left: entry.handle.right
+                            anchors.leftMargin: Theme.spacingS
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.spacingL
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Phrases.join(entry.modelData.title, entry.modelData.artist)
+                            font.pixelSize: Theme.fontSizeMedium
+                            color: entry.contentColor
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                        }
                     }
                 }
             }
@@ -287,9 +326,10 @@ Item {
         item: root.playlist
         extra: [menu.entry("cover", I18n.tr("Change cover", "playlist menu action"), "image"), menu.entry("reorder", I18n.tr("Reorder tracks", "playlist menu action"), "swap_vert", root.reorderBlocker)]
         onExtraTriggered: id => {
-            if (id === "cover")
-                coverDialog.opened = true;
-            else if (id === "reorder") {
+            if (id === "cover") {
+                coverDialog.active = true;
+                (coverDialog.item as CoverDialog).opened = true;
+            } else if (id === "reorder") {
                 Router.editing = false;
                 root.playlistOrder = true;
                 root.filterText = "";
@@ -298,9 +338,14 @@ Item {
         }
     }
 
-    CoverDialog {
+    // built on its first open: it draws a swatch per album and shape
+    Loader {
         id: coverDialog
-        host: root
-        playlist: root.playlist
+        active: false
+
+        sourceComponent: CoverDialog {
+            host: root
+            playlist: root.playlist
+        }
     }
 }

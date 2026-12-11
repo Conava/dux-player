@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -82,20 +84,48 @@ var shuffleCmd = &cobra.Command{
 	},
 }
 
+// oneOf accepts the given number of arguments, each one of valid.
+func oneOf(min, max int, valid ...string) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if err := cobra.RangeArgs(min, max)(cmd, args); err != nil {
+			return err
+		}
+		for _, a := range args {
+			if !slices.Contains(valid, a) {
+				return fmt.Errorf("invalid argument %q for %q: use %s", a, cmd.CommandPath(), strings.Join(valid, ", "))
+			}
+		}
+		return nil
+	}
+}
+
 var repeatCmd = &cobra.Command{
 	Use:       "repeat <off|all|one>",
 	Short:     "Set the repeat mode",
-	Args:      cobra.ExactArgs(1),
+	Args:      oneOf(1, 1, "off", "all", "one"),
 	ValidArgs: []string{"off", "all", "one"},
 	RunE: func(_ *cobra.Command, args []string) error {
 		return statusCall("player.repeat", map[string]any{"mode": args[0]})
 	},
 }
 
+var continueCmd = &cobra.Command{
+	Use:       "continue <similar|random|off>",
+	Short:     "Set how this queue continues when it runs out",
+	Args:      oneOf(1, 1, "similar", "random", "off"),
+	ValidArgs: []string{"similar", "random", "off"},
+	RunE: func(_ *cobra.Command, args []string) error {
+		if err := call(true, "queue.continue", map[string]any{"mode": args[0]}, nil); err != nil {
+			return err
+		}
+		return statusCall("player.status", nil)
+	},
+}
+
 var muteCmd = &cobra.Command{
 	Use:       "mute [on|off]",
 	Short:     "Mute or unmute; without an argument, toggle",
-	Args:      cobra.MaximumNArgs(1),
+	Args:      oneOf(0, 1, "on", "off"),
 	ValidArgs: []string{"on", "off"},
 	RunE: func(_ *cobra.Command, args []string) error {
 		params := map[string]any{}
@@ -111,30 +141,49 @@ var sleepCmd = &cobra.Command{
 	Short: "Stop after some minutes, at the end of the track or of a queue entry, or cancel the sleep timer",
 	Long: "Stop after some minutes, at the end of the track, or after a queue entry.\n" +
 		"`sleep after <number>` takes the entry's number as `dplayer queue` shows it.",
-	Args:      cobra.RangeArgs(1, 2),
-	ValidArgs: []string{"end", "off", "after"},
-	RunE: func(_ *cobra.Command, args []string) error {
-		if args[0] == "after" {
-			if len(args) != 2 {
-				return errors.New("give the queue number: dplayer sleep after <number>")
-			}
-			n, err := strconv.Atoi(args[1])
-			if err != nil || n < 1 {
-				return fmt.Errorf("%q is not a queue number", args[1])
-			}
-			return statusCall("player.sleep", map[string]any{"mode": "afterEntry", "index": n - 1})
+	DisableFlagParsing: true,
+	ValidArgs:          []string{"end", "off", "after"},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		args, done, err := signedArgs(cmd, args)
+		if done || err != nil {
+			return err
 		}
-		if len(args) != 1 {
-			return fmt.Errorf("unexpected argument %q", args[1])
+		params, err := sleepParams(args)
+		if err != nil {
+			return err
 		}
-		switch args[0] {
-		case "end":
-			return statusCall("player.sleep", map[string]any{"endOfTrack": true})
-		case "off":
-			return statusCall("player.sleep", map[string]any{"off": true})
-		}
-		return statusCall("player.sleep", map[string]any{"minutes": args[0]})
+		return statusCall("player.sleep", params)
 	},
+}
+
+// sleepParams turns the sleep arguments into a player.sleep request.
+func sleepParams(args []string) (map[string]any, error) {
+	if len(args) == 0 {
+		return nil, errors.New("sleep needs minutes, end, off or after <number>")
+	}
+	if args[0] == "after" {
+		if len(args) != 2 {
+			return nil, errors.New("give the queue number: dplayer sleep after <number>")
+		}
+		n, err := strconv.Atoi(args[1])
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("%q is not a queue number", args[1])
+		}
+		return map[string]any{"mode": "afterEntry", "index": n - 1}, nil
+	}
+	if len(args) != 1 {
+		return nil, fmt.Errorf("unexpected argument %q", args[1])
+	}
+	switch args[0] {
+	case "end":
+		return map[string]any{"endOfTrack": true}, nil
+	case "off":
+		return map[string]any{"off": true}, nil
+	}
+	if m, err := strconv.ParseFloat(args[0], 64); err != nil || m <= 0 || math.IsInf(m, 0) {
+		return nil, errors.New("minutes must be a positive number")
+	}
+	return map[string]any{"minutes": args[0]}, nil
 }
 
 var versionCmd = &cobra.Command{
@@ -153,7 +202,7 @@ func init() {
 	queueCmd.AddCommand(queueSaveCmd)
 	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Output JSON for programmatic usage (where supported)")
 	rootCmd.AddCommand(versionCmd, daemonCmd, ipcCmd, playCmd, statusCmd, queueCmd, seekCmd, volumeCmd, quitCmd,
-		showCmd, resumeCmd, shuffleCmd, repeatCmd, muteCmd, sleepCmd)
+		showCmd, resumeCmd, shuffleCmd, repeatCmd, continueCmd, muteCmd, sleepCmd)
 	showCmd.Flags().StringVarP(&shellDir, "config", "c", "", "quickshell dir to run instead of the embedded UI (env: DPLAYER_SHELL_DIR)")
 	rootCmd.Flags().StringVarP(&shellDir, "config", "c", "", "quickshell dir to run instead of the embedded UI (env: DPLAYER_SHELL_DIR)")
 	for _, c := range []struct{ use, short, method string }{
@@ -309,7 +358,7 @@ var seekCmd = &cobra.Command{
 
 var volumeCmd = &cobra.Command{
 	Use:                "volume [[+|-]level]",
-	Short:              "Show or set the volume (0-100)",
+	Short:              "Show or set the volume (0-100, up to 130 with volume above 100% allowed)",
 	DisableFlagParsing: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		args, done, err := signedArgs(cmd, args)
@@ -326,8 +375,36 @@ var volumeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return statusCall("player.volume", map[string]any{"level": level, "relative": relative})
+		var before player.Status
+		if relative {
+			if err := call(true, "player.status", nil, &before); err != nil {
+				return err
+			}
+		}
+		var st player.Status
+		if err := call(true, "player.volume", map[string]any{"level": level, "relative": relative}, &st); err != nil {
+			return err
+		}
+		if err := printStatus(st); err != nil {
+			return err
+		}
+		if note := volumeCapNote(level, relative, before.Volume, st.VolumeMax); note != "" && !jsonOutput {
+			fmt.Println(note)
+		}
+		return nil
 	},
+}
+
+// volumeCapNote says the volume was held at max, or "" when it was not.
+func volumeCapNote(level float64, relative bool, before, max float64) string {
+	target := level
+	if relative {
+		target += before
+	}
+	if max <= 0 || target <= max {
+		return ""
+	}
+	return fmt.Sprintf("volume capped at %.0f%%", max)
 }
 
 // parseOffset reads "30", "1:30", "+10" and "-10"; a sign makes it relative.
@@ -365,10 +442,8 @@ var queueCmd = &cobra.Command{
 			fmt.Println("queue empty")
 			return nil
 		}
-		from := q.Origin.Kind
-		if q.Origin.Name != "" {
-			from += " " + strconv.Quote(q.Origin.Name)
-		}
+		names := libraryNames()
+		from := originWords(q.Origin, names)
 		if q.Origin.Modified {
 			from += ", modified"
 		}
@@ -379,10 +454,35 @@ var queueCmd = &cobra.Command{
 				mark = ">"
 			}
 			t := it.Track
-			fmt.Printf("%s %3d  %s - %s  %s  [%s]\n", mark, i+1, t.Artist, t.Title, clock(t.Duration), t.Library)
+			fmt.Printf("%s %3d  %s - %s  %s  [%s]\n", mark, i+1, t.Artist, t.Title, clock(t.Duration), libraryLabel(t.Library, names))
 		}
 		return nil
 	},
+}
+
+// originWords names where a queue came from: album "X", favorites, files.
+func originWords(o player.Origin, libraries map[string]string) string {
+	name := o.Name
+	if name == "" && o.Kind == "library" {
+		name = libraryLabel(cmp.Or(o.Library, o.ID), libraries)
+	}
+	switch {
+	case o.Kind == "adhoc" && name == "":
+		return "files"
+	case o.Kind == "adhoc":
+		return strconv.Quote(name)
+	case name == "" || o.Kind == "favorites" || o.Kind == "tracks":
+		return o.Kind
+	}
+	return o.Kind + " " + strconv.Quote(name)
+}
+
+// libraryLabel is a library's name, or its id when the name is unknown.
+func libraryLabel(id string, libraries map[string]string) string {
+	if name, ok := libraries[id]; ok && name != "" {
+		return name
+	}
+	return id
 }
 
 var queueSaveCmd = &cobra.Command{

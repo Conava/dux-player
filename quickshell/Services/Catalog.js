@@ -38,19 +38,69 @@ function shuffled(list) {
     return out;
 }
 
-// Sorts a copy by one value; ties go by label. Values are read once per item, not once per comparison.
+// Sorts a copy by one value; ties go by label. Strings sort naturally (naturalCompare). Values are read once per
+// item, not once per comparison.
 function sortBy(list, valueOf, labelOf, descending) {
-    const rows = list.map(i => ({
-                "v": valueOf(i),
-                "l": labelOf(i),
-                "i": i
-            }));
+    const rows = list.map(i => {
+        const v = valueOf(i);
+        const l = labelOf(i);
+        return {
+            "v": typeof v === "number" ? v : naturalKey(String(v ?? "")),
+            "l": naturalKey(l),
+            "i": i
+        };
+    });
     const dir = descending ? -1 : 1;
     rows.sort((a, b) => {
-        const order = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : String(a.v ?? "").localeCompare(String(b.v ?? ""));
-        return dir * order || a.l.localeCompare(b.l);
+        const order = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : compareKeys(typeof a.v === "number" ? naturalKey(String(a.v)) : a.v, typeof b.v === "number" ? naturalKey(String(b.v)) : b.v);
+        return dir * order || compareKeys(a.l, b.l);
     });
     return rows.map(r => r.i);
+}
+
+// What the daemon's search and genres compare: NFKD with the Latin accents dropped, lower case, trimmed.
+// Qt's JS engine misses matches of /\p{Mn}/gu, so only U+0300-U+036F go.
+// Lower-casing, not case folding: "ß" stays.
+function fold(text) {
+    const s = String(text ?? "").trim();
+    // most names are ASCII, and normalize() is the costly part
+    if (!/[^\x00-\x7f]/.test(s))
+        return s.toLowerCase();
+    return s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+// [text, digits, text, digits, …], always starting with a text run; text runs folded, digit runs without
+// their leading zeros. `raw` breaks ties.
+function naturalKey(text) {
+    const s = String(text ?? "");
+    const runs = fold(s).split(/(\d+)/);
+    for (let n = 1; n < runs.length; n += 2)
+        runs[n] = runs[n].replace(/^0+(?=\d)/, "");
+    return {
+        "runs": runs,
+        "raw": s
+    };
+}
+
+function compareKeys(a, b) {
+    const count = Math.min(a.runs.length, b.runs.length);
+    for (let n = 0; n < count; n++) {
+        const x = a.runs[n];
+        const y = b.runs[n];
+        if (x === y)
+            continue;
+        // digit runs too long for a number compare by length first
+        if (n % 2 === 1)
+            return x.length - y.length || (x < y ? -1 : 1);
+        return x.localeCompare(y) || (x < y ? -1 : 1);
+    }
+    return a.runs.length - b.runs.length || (a.raw < b.raw ? -1 : a.raw > b.raw ? 1 : 0);
+}
+
+// Digit runs compare as numbers ("Hit 2" before "Hit 10"), text runs folded ("rock" next to "Rock"), then the
+// plain strings break a tie.
+function naturalCompare(a, b) {
+    return compareKeys(naturalKey(a), naturalKey(b));
 }
 
 // list -> {key: [items]}
@@ -139,7 +189,7 @@ function navEntry(kind, target) {
 }
 
 // every page the navigation can hold; one added in an update joins a stored list hidden
-var pageTargets = ["home", "playlists", "favorites", "tracks", "albums", "artists", "genres", "libraries", "history", "mostPlayed", "search"];
+var pageTargets = ["home", "playlists", "favorites", "tracks", "albums", "artists", "collection", "genres", "libraries", "history", "stats", "mostPlayed", "search"];
 
 function navEntries(stored, pages, shownByDefault) {
     const list = stored.length > 0 ? stored.slice() : shownByDefault.map(p => navEntry("page", p));
@@ -207,7 +257,7 @@ function track(t) {
         "duration": t.duration ?? 0,
         "year": t.year ?? 0,
         "genre": t.genre ?? "",
-        "genreId": t.genre ?? "",
+        "genres": genresOf(t.genre),
         "coverId": t.coverId ?? "",
         "favorite": t.favorite === true,
         "rating": t.rating ?? 0,
@@ -235,7 +285,7 @@ function album(a) {
         "artists": artistRefs(a.library, a.artists, a.artist, a.artistId),
         "year": a.year ?? 0,
         "genre": a.genre ?? "",
-        "genreId": a.genre ?? "",
+        "genres": genresOf(a.genre),
         "trackCount": a.trackCount ?? 0,
         "duration": a.duration ?? 0,
         "coverId": a.coverId ?? "",
@@ -245,6 +295,158 @@ function album(a) {
         "playCount": a.playCount ?? 0,
         "lastPlayed": a.lastPlayed ?? 0
     };
+}
+
+// Genres. A genre field holds one or more genres joined with ";"; each is known by its folded key, so "Rock",
+// "rock" and "Rock; Pop" make two genres.
+
+function genreKeys(text) {
+    return genresOf(text).map(g => g.id);
+}
+
+// genre field -> [{id, name}], parsed once per distinct field and shared, so items must not edit it
+var _genreCache = ({});
+var _genreCacheSize = 0;
+const genreCacheMax = 5000;
+
+function genresOf(text) {
+    const field = String(text ?? "");
+    const known = _genreCache[field];
+    if (known !== undefined)
+        return known;
+    const out = [];
+    for (const part of field.split(";")) {
+        const name = part.trim();
+        const id = fold(name);
+        if (id !== "" && !out.some(g => g.id === id))
+            out.push({
+                "id": id,
+                "name": name
+            });
+    }
+    if (_genreCacheSize < genreCacheMax) {
+        _genreCache[field] = out;
+        _genreCacheSize++;
+    }
+    return out;
+}
+
+// whether an item is in the genre with this key; items from elsewhere may carry only the field
+function hasGenre(item, key) {
+    const list = Array.isArray(item.genres) ? item.genres : genresOf(item.genre);
+    for (let n = 0; n < list.length; n++) {
+        if (list[n].id === key)
+            return true;
+    }
+    return false;
+}
+
+// Every genre of the enabled libraries: an album counts for each of its genres, and a track for a genre its
+// album doesn't have. A genre's name is its most common spelling.
+function genreList(albums, tracks, enabled) {
+    const byId = {};
+    const order = [];
+    const add = (g, library, albumCount, trackCount) => {
+        let e = byId[g.id];
+        if (!e) {
+            e = byId[g.id] = {
+                "id": g.id,
+                "name": g.name,
+                "albumCount": 0,
+                "trackCount": 0,
+                "libraries": [],
+                "spellings": {}
+            };
+            order.push(e);
+        }
+        e.albumCount += albumCount;
+        e.trackCount += trackCount;
+        if (e.libraries.indexOf(library) < 0)
+            e.libraries.push(library);
+        const seen = (e.spellings[g.name] ?? 0) + 1;
+        e.spellings[g.name] = seen;
+        if (seen > e.spellings[e.name])
+            e.name = g.name;
+    };
+    const albumGenres = {};
+    for (const a of albums) {
+        albumGenres[a.id] = a.genres;
+        if (!enabled(a.library))
+            continue;
+        for (const g of a.genres)
+            add(g, a.library, 1, a.trackCount);
+    }
+    for (const t of tracks) {
+        if (t.genres.length === 0 || !enabled(t.library))
+            continue;
+        const own = albumGenres[t.albumId] ?? [];
+        for (const g of t.genres) {
+            if (!own.some(o => o.id === g.id))
+                add(g, t.library, 0, 1);
+        }
+    }
+    return order.map(e => ({
+                "id": e.id,
+                "name": e.name,
+                "albumCount": e.albumCount,
+                "trackCount": e.trackCount,
+                "libraries": e.libraries
+            }));
+}
+
+// Search ranking, the daemon's: the tier of the whole query in a field is exact 4, prefix 3, word start 2,
+// anywhere 1; a title match ranks 4 + its tier, else the best other field's tier, 0 when the words were only
+// found apart and -1 when a word is missing. Lists from several libraries interleave by it.
+
+// a letter or digit; scripts without case count as letters, an approximation of Unicode's classes
+function wordChar(c) {
+    return c >= "0" && c <= "9" || c.toLowerCase() !== c.toUpperCase() || c.charCodeAt(0) >= 0x3040;
+}
+
+function tier(field, q) {
+    if (field === q)
+        return 4;
+    if (field.startsWith(q))
+        return 3;
+    let found = 0;
+    for (let i = field.indexOf(q); i > 0; i = field.indexOf(q, i + 1)) {
+        if (!wordChar(field.charAt(i - 1)))
+            return 2;
+        found = 1;
+    }
+    return found;
+}
+
+function searchScore(item, kind, query) {
+    const whole = fold(query);
+    const words = whole.split(/\s+/).filter(w => w !== "");
+    const title = fold(kind === "tracks" ? item.title : item.name);
+    const a = kind === "artists" ? "" : fold(item.artist);
+    const b = kind === "tracks" ? fold(item.album) : "";
+    const year = kind !== "artists" && item.year > 0 ? String(item.year) : "";
+    for (const w of words) {
+        if (w !== year && title.indexOf(w) < 0 && a.indexOf(w) < 0 && b.indexOf(w) < 0)
+            return -1;
+    }
+    if (whole === "")
+        return 0;
+    const t = tier(title, whole);
+    if (t > 0)
+        return 4 + t;
+    return whole === year ? 4 : Math.max(tier(a, whole), tier(b, whole));
+}
+
+// One kind's results with a library's reply added: best score first, then library order, then each library's
+// own order. kind: "tracks" | "albums" | "artists"; libraryIndex(id) gives the library's place.
+function mergeRanked(current, incoming, kind, query, libraryIndex) {
+    const rows = current.concat(incoming).map((item, i) => ({
+                "s": searchScore(item, kind, query),
+                "l": libraryIndex(item.library),
+                "i": i,
+                "item": item
+            }));
+    rows.sort((x, y) => y.s - x.s || x.l - y.l || x.i - y.i);
+    return rows.map(r => r.item);
 }
 
 // own: the artist's albums when known, for the counts and a fallback cover
@@ -352,6 +554,11 @@ function contextOf(origin) {
             "type": "library",
             "id": origin.library || origin.id
         };
+    case "adhoc":
+        return {
+            "type": "adhoc",
+            "name": origin.name ?? ""
+        };
     case "genre":
     case "view":
         return {
@@ -426,14 +633,15 @@ function shape(list, options, seed, group) {
     return rows.map(r => r.item);
 }
 
-// the items holding every word of `text` (any case) in their names: title, name, artists, album, genre
+// the items holding every word of `text` in their names (title, name, artists, album, genre), accents and case
+// ignored
 function filterText(list, text) {
-    const words = (text ?? "").toLowerCase().split(/\s+/).filter(w => w !== "");
+    const words = fold(text).split(/\s+/).filter(w => w !== "");
     if (words.length === 0)
         return list;
     return list.filter(item => {
         const names = [item.title, item.name, item.artist, item.album, item.genre].concat((item.artists ?? []).map(a => a.name));
-        const hay = names.filter(v => typeof v === "string").join("\n").toLowerCase();
+        const hay = fold(names.filter(v => typeof v === "string").join("\n"));
         return words.every(w => hay.indexOf(w) >= 0);
     });
 }

@@ -38,7 +38,7 @@ Singleton {
     function ownColors(preset, isLight) {
         switch (colorScheme) {
         case "seed":
-            return Object.assign({}, preset, Scheme.fromSeed(SettingsData.seedColor, isLight));
+            return Object.assign({}, preset, Scheme.fromSeed(SettingsData.seedColor, isLight, UiConfig.paletteStyle));
         case "custom":
             return Object.assign({}, preset, CustomTheme.palette(customTheme, isLight));
         }
@@ -56,8 +56,11 @@ Singleton {
 
     // the shell syncs window transparency to its popup value unless floatingWindowSyncGlobal is off
     readonly property bool shellWindowSync: shell.value("floatingWindowSyncGlobal", true)
-    readonly property real popupTransparency: fromShell.transparency ? shell.value("popupTransparency", 1) : SettingsData.windowTransparency
-    readonly property real floatingWindowTransparency: fromShell.transparency ? (shellWindowSync ? popupTransparency : shell.value("floatingWindowTransparency", 1)) : SettingsData.windowTransparency
+    // lowest opacity our own setting applies; a smaller stored value stays in the file
+    readonly property real minWindowOpacity: 0.5
+    readonly property real ownWindowOpacity: Math.max(minWindowOpacity, SettingsData.windowTransparency)
+    readonly property real popupTransparency: fromShell.transparency ? shell.value("popupTransparency", 1) : ownWindowOpacity
+    readonly property real floatingWindowTransparency: fromShell.transparency ? (shellWindowSync ? popupTransparency : shell.value("floatingWindowTransparency", 1)) : ownWindowOpacity
     readonly property real foregroundLayerTransparency: fromShell.transparency ? shell.value("foregroundLayerTransparency", 1) : 1
     readonly property bool foregroundLayers: fromShell.transparency ? shell.value("blurForegroundLayers", true) : true
     readonly property real floatingWindowForegroundTransparency: fromShell.transparency && !shellWindowSync ? shell.value("floatingWindowForegroundTransparency", 1) : foregroundLayerTransparency
@@ -90,6 +93,10 @@ Singleton {
     // What DCommon reads through DC.Style.settings
     readonly property bool popoutElevationEnabled: elevationEnabled
     readonly property bool scrollbarsEnabled: following ? shell.value("scrollbarsEnabled", true) : true
+    readonly property bool scrollShadowsEnabled: following ? shell.value("scrollShadowsEnabled", true) : true
+    readonly property bool switchStateIcons: following ? shell.value("switchStateIcons", false) : false
+    readonly property real sectionDividerOpacity: following ? shell.value("sectionDividerOpacity", 0.1) : 0.1
+    readonly property int fileNameSize: following ? shell.value("fileNameSize", 0) : 0
     readonly property bool showExtensions: true
     readonly property int textRenderType: fromShell.font ? shell.value("textRenderType", 0) : 0
     readonly property int textRenderQuality: fromShell.font ? shell.value("textRenderQuality", 0) : 0

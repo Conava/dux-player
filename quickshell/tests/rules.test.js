@@ -3,8 +3,9 @@ const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const source = fs.readFileSync(path.join(__dirname, "../Services/Rules.js"), "utf8").replace(".pragma library", "");
-const R = new Function(source + "; return { fields, ops, shape, active, uses, onlyFavorites, newRule, withField, withOp, compile, picked };")();
+const read = file => fs.readFileSync(path.join(__dirname, "../Services", file), "utf8").replace(".pragma library", "").replace(/^\.import .*$/m, "");
+const Catalog = new Function(read("Catalog.js") + "; return { fold, genreKeys };")();
+const R = new Function("Catalog", read("Rules.js") + "; return { fields, ops, shape, active, uses, onlyFavorites, newRule, withField, withOp, compile, picked };")(Catalog);
 
 const now = 1000 * 86400;
 const daysAgo = n => now - n * 86400;
@@ -54,8 +55,9 @@ const cases = [
     ["starts with", "title", "startsWith", "thunders", ["metal"]],
     ["is empty", "composer", "isEmpty", undefined, ["rock", "metal", "bare"]],
     ["is not empty", "composer", "isNotEmpty", undefined, ["mixed"]],
-    ["is one of matches whole tags", "genre", "isAny", ["rock", "METAL"], ["rock", "metal"]],
-    ["is none of", "genre", "isNone", ["Rock"], ["metal", "mixed", "bare"]],
+    ["is one of matches each genre of a field", "genre", "isAny", ["rock", "METAL"], ["rock", "metal", "mixed"]],
+    ["is one of matches a genre, not a part of one", "genre", "isAny", ["roc"], []],
+    ["is none of", "genre", "isNone", ["Rock"], ["metal", "bare"]],
     ["pick contains reaches into a joined tag", "genre", "contains", "metal", ["metal", "mixed"]],
     ["library is one of", "library", "isAny", ["b"], ["metal", "mixed"]],
     ["format ignores case", "format", "isAny", ["flac"], ["rock", "mixed"]],
@@ -85,9 +87,9 @@ for (const [name, field, op, value, expected] of cases)
 const pair = {
     "list": [{ "field": "genre", "op": "isAny", "value": ["Rock"] }, { "field": "year", "op": "atLeast", "value": 1990 }]
 };
-assert.deepStrictEqual(names(Object.assign({ "match": "all" }, pair), "tracks", tracks), [], "all needs every rule");
+assert.deepStrictEqual(names(Object.assign({ "match": "all" }, pair), "tracks", tracks), ["mixed"], "all needs every rule");
 assert.deepStrictEqual(names(Object.assign({ "match": "any" }, pair), "tracks", tracks), ["rock", "metal", "mixed"], "any needs one rule");
-assert.deepStrictEqual(names(pair, "tracks", tracks), [], "a missing match is all");
+assert.deepStrictEqual(names(pair, "tracks", tracks), ["mixed"], "a missing match is all");
 
 // rules that don't filter
 const idle = [
@@ -178,3 +180,12 @@ console.log("rules tests passed");
 assert.deepStrictEqual(R.picked("Rock"), []);
 assert.deepStrictEqual(R.picked(undefined), []);
 assert.deepStrictEqual(R.picked(["a"]), ["a"]);
+
+// a stored genre pick "Rock" matches an item whose genre is "rock; pop", accents and case aside
+{
+    const items = [{ "id": "joined", "genre": "rock; pop" }, { "id": "accent", "genre": "Róck" }, { "id": "other", "genre": "Pop Rock" }];
+    assert.deepStrictEqual(names(one("genre", "isAny", ["Rock"]), "tracks", items), ["joined", "accent"]);
+    assert.deepStrictEqual(names(one("genre", "contains", "ROCK"), "tracks", items), ["joined", "accent", "other"]);
+    const artist = [{ "id": "a", "name": "A", "genres": ["Jazz", "rock; Pop"] }];
+    assert.deepStrictEqual(names(one("genre", "isAny", ["pop"]), "artists", artist), ["a"], "an artist through any value of an album's field");
+}

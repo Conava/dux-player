@@ -28,31 +28,31 @@ if [ -z "$lib" ]; then
 fi
 
 ui open album "$lib:al-1-1"
-sleep 2
+settle 2
 fact "button shown on a server album" "$([ -n "$(point Download)" ] && echo 1)" 1
 shot download-1-not-kept
 click $(point Download)
-sleep 2
+settle 2
 fact "rule added" "$(rules)" 1
 fact "button reads Downloaded" "$([ -n "$(point Downloaded)" ] && echo 1)" 1
 shot download-2-kept
 click $(point Downloaded)
-sleep 1.5
+settle 1.5
 shot download-3-dialog
 fact "dialog keeps the rule" "$(rules)" 1
 # Remove sits at the lower right of the dialog, which is centered on the window
 click 1494 768
-sleep 2
+settle 2
 fact "rule removed" "$(rules)" 0
 shot download-4-removed
 
 ui open album "$(ask albumId "Test Album" | tr -d '\n')"
-sleep 2
+settle 2
 fact "no button on a local album" "$([ -z "$(point Download)" ] && [ -z "$(point Downloaded)" ] && echo 1)" 1
 shot download-5-local
 
 ui open playlist "$lib:pl-1"
-sleep 2
+settle 2
 fact "button shown on a server playlist" "$([ -n "$(point Download)" ] && echo 1)" 1
 shot download-6-playlist
 exit $failed

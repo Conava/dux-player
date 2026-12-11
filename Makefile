@@ -17,7 +17,7 @@ BIN_DIR=$(PREFIX)/bin
 DATA_DIR=$(PREFIX)/share
 LICENSE_DIR ?= $(DATA_DIR)/licenses/dux-player
 
-.PHONY: all build dev run run-builtin headless headless-all headless-affected deps clean check test test-go test-qml test-race test-stress lint lint-go lint-qml lint-qml-format lint-settings-index fmt vet install uninstall quit \
+.PHONY: all build dev run run-builtin run-default headless headless-all headless-affected deps clean check test test-go test-qml test-race test-stress lint lint-go lint-qml lint-qml-format lint-settings-index fmt vet install uninstall quit \
 	dist update-common i18n-extract settings-index help
 
 all: build
@@ -32,6 +32,10 @@ dev:
 # stopped first, or the new window would attach to the old code.
 run: deps settings-index dev quit
 	$(BUILD_DIR)/$(DEV_BINARY) show -c $(CURDIR)/$(SHELL_DIR)
+
+# Like run, with a first start's settings and the real libraries; the real config is left alone. scripts/run-default.sh explains it.
+run-default: deps settings-index dev quit
+	@scripts/run-default.sh $(BUILD_DIR)/$(DEV_BINARY) $(CURDIR)/$(SHELL_DIR) $(CURDIR)/$(BUILD_DIR)/default-home
 
 # Like run, with the built-in player playing even though mpv is installed.
 run-builtin: deps dev quit
@@ -50,9 +54,8 @@ headless-affected: deps dev
 	@scripts/headless/sweep.sh affected $(BASE)
 
 # What run needs; install only warns about the runtime part, since a staged or packaged install runs elsewhere.
-# The UI runs on dux-qt-base or, failing that, Quickshell.
-HAS_RUNTIME = { ldconfig -p 2>/dev/null | grep -q libdux-qt-base.so.0 || command -v qs >/dev/null; }
-RUNTIME_MISSING = neither dux-qt-base (libdux-qt-base.so.0) nor Quickshell (qs) found; see Requirements in the README
+HAS_RUNTIME = { ldconfig -p 2>/dev/null | grep -q libdux-qt-base.so.0; }
+RUNTIME_MISSING = dux-qt-base (libdux-qt-base.so.0) not found; see Requirements in the README
 deps:
 	@command -v go >/dev/null || { echo "go not found; see Requirements in the README"; exit 1; }
 	@$(HAS_RUNTIME) || { echo "$(RUNTIME_MISSING)"; exit 1; }
@@ -118,7 +121,7 @@ install:
 	install -Dm644 $(ASSETS_DIR)/$(APP_ID).metainfo.xml $(DESTDIR)$(DATA_DIR)/metainfo/$(APP_ID).metainfo.xml
 	install -Dm644 LICENSE $(DESTDIR)$(LICENSE_DIR)/LICENSE
 	scripts/third-party-licenses.sh > $(DESTDIR)$(LICENSE_DIR)/THIRD_PARTY_LICENSES
-	@test -n "$(DESTDIR)" || $(HAS_RUNTIME) || echo "warning: $(RUNTIME_MISSING); dplayer needs one to run"
+	@test -n "$(DESTDIR)" || $(HAS_RUNTIME) || echo "warning: $(RUNTIME_MISSING); dplayer needs it to run"
 	@test -n "$(DESTDIR)" || { gtk-update-icon-cache -q $(DATA_DIR)/icons/hicolor; update-desktop-database -q $(DATA_DIR)/applications; } 2>/dev/null || true
 
 uninstall:
@@ -164,11 +167,12 @@ help:
 	@echo "Develop:"
 	@echo "  run            - Dev build, then open the window from quickshell/ with hot reload"
 	@echo "  run-builtin    - Same, playing with the built-in player instead of mpv"
+	@echo "  run-default    - Same, with a first start's settings and the real libraries"
 	@echo "  headless       - Run the app in a sandboxed nested compositor and take screenshots; SCENARIO=file.sh"
 	@echo "  headless-all   - Run every headless scenario, JOBS= at a time (default 4)"
 	@echo "  headless-affected - Run the headless scenarios that cover the changed files; BASE= picks the base"
 	@echo "  quit           - Stop the running player (daemon, window, mpv)"
-	@echo "  deps           - Check that go and dux-qt-base or qs are installed (run does this first)"
+	@echo "  deps           - Check that go and dux-qt-base are installed (run does this first)"
 	@echo "  dev            - Fast build without the embedded UI ($(BUILD_DIR)/$(DEV_BINARY))"
 	@echo "  build          - Release build with the UI embedded; VERSION= overrides git describe"
 	@echo "  clean"

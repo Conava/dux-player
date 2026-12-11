@@ -513,3 +513,17 @@ func TestQuickConnectKindsNeedNoServer(t *testing.T) {
 	m, _, _, _ := newQCManager(t)
 	assert.Equal(t, []string{"qc"}, m.QuickConnectKinds())
 }
+
+func TestQuickConnectToAnAccountAlreadyAddedNamesItsLibrary(t *testing.T) {
+	ctx := context.Background()
+	m, _, _, ev := newQCManager(t)
+	_, err := m.Add(ctx, "qc", "Living room", map[string]any{"url": "https://a.example", "username": "dani"}, map[string]string{"password": "pw"})
+	require.NoError(t, err)
+
+	_, _, err = m.QuickConnectStart(ctx, "", "qc", "Home", map[string]any{"url": "https://a.example"})
+	require.NoError(t, err)
+	got := ev.next(t)
+	assert.Equal(t, QuickConnectFailed, got["state"])
+	assert.Equal(t, CodeServerAdded, got["errorCode"])
+	assert.Equal(t, "Living room", got["errorDetail"])
+}

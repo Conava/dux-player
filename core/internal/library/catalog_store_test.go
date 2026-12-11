@@ -52,18 +52,24 @@ func TestUpgradeToServerCatalogs(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, old.Close())
 
+	// Later migrations reread local files for their own reasons.
+	upgraded, err := OpenDB(ctx, path, migrations[:8])
+	require.NoError(t, err)
+	var stale int
+	require.NoError(t, upgraded.QueryRowContext(ctx, "SELECT count(*) FROM tracks WHERE mtime = 0").Scan(&stale))
+	assert.Zero(t, stale, "no local rescan")
+	var added int64
+	require.NoError(t, upgraded.QueryRowContext(ctx, "SELECT mtime / 1000000000 FROM tracks WHERE id = 'a'").Scan(&added))
+	assert.Equal(t, int64(2), added)
+	require.NoError(t, upgraded.Close())
+
 	s, err := Open(ctx, path)
 	require.NoError(t, err)
 	defer s.Close()
-
-	stale, err := s.Stale(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, stale, "no local rescan")
 	got, err := s.Track(ctx, "loc", "a")
 	require.NoError(t, err)
 	assert.Equal(t, "/m/a.flac", got.Path)
 	assert.Equal(t, "al", got.CoverID, "a local cover is still the album's")
-	assert.Equal(t, int64(2), got.Added)
 	assert.False(t, s.Synced(ctx, "loc"), "a scanned local library is no sync")
 	assert.False(t, s.Synced(ctx, "srv"))
 }

@@ -97,6 +97,38 @@ func TestContinueBelongsToTheQueue(t *testing.T) {
 	assert.False(t, st.Continuing)
 }
 
+// Off stops an automatic continue for the queue playing now; a new queue
+// follows the setting again.
+func TestContinueOffStopsAutoContinue(t *testing.T) {
+	opts := DefaultOptions()
+	opts.AutoContinue = ContinueSimilar
+	p, ctx := castPlayer(t, Config{Options: opts,
+		Continue: func(context.Context, string, []source.Track, map[source.Ref]bool) ([]source.Track, error) {
+			return tracks("x"), nil
+		}})
+	require.NoError(t, p.Play(ctx, tracks("a", "b", "c"), 0, Origin{}))
+	st, _ := p.Status(ctx)
+	require.True(t, st.Continuing)
+	require.NoError(t, p.Continue(ctx, ContinueOff))
+	require.NoError(t, p.Jump(ctx, 2))
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, []string{"a", "b", "c"}, queueIDs(t, ctx, p))
+	st, _ = p.Status(ctx)
+	assert.False(t, st.Continuing)
+
+	require.NoError(t, p.Play(ctx, tracks("d"), 0, Origin{}))
+	st, _ = p.Status(ctx)
+	assert.True(t, st.Continuing)
+}
+
+func TestContinueRejectsAnUnknownMode(t *testing.T) {
+	p, ctx := castPlayer(t, Config{})
+	err := p.Continue(ctx, "sometimes")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "similar")
+	assert.Contains(t, err.Error(), "off")
+}
+
 // Real mpv: Next after the queue played out continues it and plays.
 func TestNextAfterTheEndContinues(t *testing.T) {
 	bin, err := exec.LookPath("mpv")
@@ -192,4 +224,32 @@ func TestFailedContinueIsRetried(t *testing.T) {
 			assert.Equal(t, tc.want, queueIDs(t, ctx, p))
 		})
 	}
+}
+
+// A background continue still fetching when continuing is switched off adds
+// nothing to the queue.
+func TestContinueOffDuringAFetchAddsNothing(t *testing.T) {
+	opts := DefaultOptions()
+	opts.AutoContinue = ContinueSimilar
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once atomic.Bool
+	p, ctx := castPlayer(t, Config{Options: opts,
+		Continue: func(context.Context, string, []source.Track, map[source.Ref]bool) ([]source.Track, error) {
+			if once.CompareAndSwap(false, true) {
+				close(started)
+			}
+			<-release
+			return tracks("x"), nil
+		}})
+	require.NoError(t, p.Play(ctx, tracks("a", "b"), 1, Origin{}))
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the continue never started")
+	}
+	require.NoError(t, p.Continue(ctx, ContinueOff))
+	close(release)
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, []string{"a", "b"}, queueIDs(t, ctx, p))
 }

@@ -20,6 +20,8 @@ Row {
     property string origin: ""
     // in columns, the library badge takes a column's width
     property bool fixedLibrary: false
+    // in columns of a list with a row from an unreachable server, the cloud slot keeps its width on other rows too
+    property bool reserveCloud: false
     // the width of the duration slot; a track list's Length width
     property real timeWidth: PlayerMetrics.columnTimeWidth
     // TrackList's header: every slot keeps its width, only this shows, in the duration's place
@@ -27,6 +29,10 @@ Row {
     // a narrow row keeps only what can't be reached elsewhere, so the title gets the width: slots that just show
     // information go, and actions go when the menu has them
     property bool narrow: false
+    // what a sorted list shows for the row, right-aligned against the end items, lifted by valueLift from the row's middle
+    property string value: ""
+    property real valueMaxWidth: 0
+    property real valueLift: 0
     // the row's supporting color (it changes with the selection)
     property color textColor: Theme.surfaceVariantText
 
@@ -43,8 +49,15 @@ Row {
     readonly property bool manyLibraries: CatalogService.libraries.filter(l => l.enabled).length > 1
     readonly property string autoIcon: "auto_awesome"
     readonly property color originColor: Theme.success
+    // the heart shows at rest only when set; it is built with the hover buttons otherwise
+    readonly property bool favoriteSet: (favoriteKind === "track" ? CatalogService.withMarks(item) : favoriteKind === "artist" ? CatalogService.withArtistMarks(item) : item)?.favorite === true
     property Item moreButton: null
+    // the hover buttons are built the first time the row is hovered or Tab reaches their place; until then a stand-in
+    // per button keeps its width and Tab stop
+    property bool built: false
 
+    onHoveringChanged: if (hovering)
+        built = true
     spacing: 0
 
     HoverHandler {
@@ -52,14 +65,29 @@ Row {
     }
 
     Repeater {
-        model: end.hoverEntries
+        // a count: the entries' texts change once they are built, their number doesn't
+        model: end.hoverEntries.length
+
+        Item {
+            required property int index
+            visible: !end.built
+            width: Theme.buttonHeightXS
+            height: 1
+            activeFocusOnTab: !end.header && !(end.hoverEntries[index]?.inert ?? false)
+            onActiveFocusChanged: {
+                if (!activeFocus)
+                    return;
+                end.built = true;
+                hoverButtons.itemAt(index)?.forceActiveFocus(Qt.TabFocusReason);
+            }
+        }
+    }
+
+    Repeater {
+        id: hoverButtons
+        model: end.built ? end.hoverEntries : []
 
         DActionButton {
-            id: hoverButton
-            DPressFeedback {
-                control: hoverButton
-            }
-
             required property var modelData
             anchors.verticalCenter: parent?.verticalCenter
             iconName: modelData.icon
@@ -79,6 +107,28 @@ Row {
         height: 1
     }
 
+    Item {
+        anchors.verticalCenter: parent.verticalCenter
+        visible: end.value !== ""
+        width: visible ? Math.min(valueText.implicitWidth, end.valueMaxWidth) + Theme.spacingS : 0
+        height: valueText.height
+
+        StyledText {
+            id: valueText
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.spacingS
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: end.valueLift
+            width: Math.min(implicitWidth, end.valueMaxWidth)
+            text: end.value
+            font.pixelSize: Theme.fontSizeMedium
+            color: end.textColor
+            elide: Text.ElideRight
+            wrapMode: Text.NoWrap
+            horizontalAlignment: Text.AlignRight
+        }
+    }
+
     Repeater {
         model: end.slots
 
@@ -93,7 +143,7 @@ Row {
             sourceComponent: {
                 switch (modelData.type) {
                 case "favorite":
-                    return favoriteSlot;
+                    return end.built || end.favoriteSet ? favoriteSlot : favoriteStandIn;
                 case "rating":
                     return ratingSlot;
                 case "library":
@@ -118,174 +168,19 @@ Row {
                 return null;
             }
 
+            // keeps the heart's width and Tab stop until it is built
             Component {
-                id: favoriteSlot
-
-                // shown when set, otherwise on hover; where the library has no favorites it keeps its place only
-                FavoriteButton {
-                    kind: end.favoriteKind
-                    item: end.item
-                    enabled: blocker === ""
-                    opacity: enabled && (favorite || end.hovering || visualFocus) ? 1 : 0
-                }
-            }
-
-            Component {
-                id: ratingSlot
-
-                RatingStars {
-                    kind: end.favoriteKind
-                    item: end.item
-                    keepsSpace: true
-                }
-            }
-
-            Component {
-                id: librarySlot
+                id: favoriteStandIn
 
                 Item {
-                    width: !end.manyLibraries ? 0 : (end.fixedLibrary ? PlayerMetrics.columnLibraryWidth : badge.implicitWidth) + Theme.spacingS
-                    height: badge.height
-
-                    LibraryBadge {
-                        id: badge
-                        x: Theme.spacingXS
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: end.manyLibraries && libraryId !== ""
-                        libraryId: end.item?.library ?? ""
-                        maximumWidth: PlayerMetrics.columnLibraryWidth
-                    }
-                }
-            }
-
-            // streams from a server: struck through while the server is down, unless a copy is cached
-            Component {
-                id: cloudSlot
-
-                Item {
-                    width: end.remote ? Theme.iconSizeSmall + Theme.spacingS : 0
-                    height: Theme.iconSizeSmall
-
-                    DIcon {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: end.remote
-                        name: !end.serverDown ? "cloud" : PlayerService.isCached(end.item) ? "cloud_done" : "cloud_off"
-                        size: Theme.iconSizeSmall
-                        color: end.textColor
-                        Accessible.name: !end?.serverDown ? I18n.tr("Streams from a server", "track row cloud icon") : PlayerService.isCached(end.item) ? I18n.tr("Available offline", "track row cloud icon while the server is down") : I18n.tr("Server unreachable", "track row cloud icon while the server is down")
-                    }
-                }
-            }
-
-            Component {
-                id: durationSlot
-
-                StyledText {
-                    width: end.timeWidth
-                    text: Format.duration(end.item?.duration ?? 0)
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: end.textColor
-                    horizontalAlignment: Text.AlignRight
-                }
-            }
-
-            Component {
-                id: addToPlaylistSlot
-
-                DActionButton {
-                    id: addButton
-                    DPressFeedback {
-                        control: addButton
-                    }
-
-                    iconName: UiConfig.actionIcon(end?.actions.type, "addToPlaylist")
-                    tooltipText: UiConfig.actionLabel(end?.actions.type, "addToPlaylist")
-                    Accessible.name: tooltipText
-                    onClicked: end.actions.run("addToPlaylist", this)
-                }
-            }
-
-            Component {
-                id: playSlot
-
-                DIconButton {
-                    id: playButton
-                    iconName: "play_arrow"
-                    iconFilled: true
-                    Accessible.name: I18n.tr("Play %1", "play button, %1 is the album or playlist").arg(end?.item?.title ?? end?.item?.name ?? "")
-                    onClicked: end.actions.run("play", this)
-
-                    DPressFeedback {
-                        control: playButton
-                    }
-                }
-            }
-
-            Component {
-                id: addedSlot
-
-                Item {
-                    width: end.origin !== "" ? Theme.iconSizeSmall + Theme.spacingS : 0
-                    height: Theme.iconSizeSmall
-
-                    DIcon {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: end.origin === "auto"
-                        name: end.autoIcon
-                        size: Theme.iconSizeSmall
-                        color: end.originColor
-                        Accessible.name: I18n.tr("Added automatically", "queue row: a track the queue continued with")
-                    }
-
-                    DAddedIcon {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: end.origin === "hand"
-                        size: Theme.iconSizeSmall
-                        color: end.originColor
-                        Accessible.name: I18n.tr("Added by you", "queue row: a track put in with play next or add to queue")
-                    }
-                }
-            }
-
-            Component {
-                id: removeSlot
-
-                DActionButton {
-                    id: removeButton
-                    DPressFeedback {
-                        control: removeButton
-                    }
-
-                    iconName: "close"
-                    tooltipText: UiConfig.actionLabel(end?.actions.type, "removeFromQueue")
-                    Accessible.name: tooltipText
-                    onClicked: end.actions.run("removeFromQueue", this)
-                }
-            }
-
-            Component {
-                id: moreSlot
-
-                // a gap so the button doesn't sit against the duration
-                Item {
-                    width: moreButton.width + Theme.spacingS
-                    height: moreButton.height
-
-                    DActionButton {
-                        id: moreButton
-                        anchors.right: parent.right
-                        iconName: "more_vert"
-                        tooltipText: I18n.tr("More", "track row menu button")
-                        Accessible.name: tooltipText
-                        onClicked: end.actions.open(this)
-                        Component.onCompleted: end.moreButton = this
-
-                        DPressFeedback {
-                            control: moreButton
-                        }
+                    width: Theme.buttonHeightXS
+                    height: Theme.buttonHeightXS
+                    activeFocusOnTab: !end.header && PlayerService.whyNot("favorite", end.item) === ""
+                    onActiveFocusChanged: {
+                        if (!activeFocus)
+                            return;
+                        end.built = true;
+                        (slot.item as Item)?.forceActiveFocus(Qt.TabFocusReason);
                     }
                 }
             }
@@ -298,6 +193,160 @@ Row {
                     width: slot.modelData.options.size === "s" ? Theme.spacingS : slot.modelData.options.size === "m" ? Theme.spacingL : Theme.spacingXL
                     height: 1
                 }
+            }
+        }
+    }
+
+    // declared once per row, not once per slot
+    Component {
+        id: favoriteSlot
+
+        // shown when set, otherwise on hover; where the library has no favorites it keeps its place only
+        FavoriteButton {
+            kind: end.favoriteKind
+            item: end.item
+            enabled: blocker === ""
+            opacity: enabled && (favorite || end.hovering || visualFocus) ? 1 : 0
+        }
+    }
+
+    Component {
+        id: ratingSlot
+
+        RatingStars {
+            kind: end.favoriteKind
+            item: end.item
+            keepsSpace: true
+        }
+    }
+
+    Component {
+        id: librarySlot
+
+        Item {
+            width: !end.manyLibraries ? 0 : (end.fixedLibrary ? PlayerMetrics.columnLibraryWidth : badge.implicitWidth) + Theme.spacingS
+            height: badge.height
+
+            LibraryBadge {
+                id: badge
+                x: Theme.spacingXS
+                anchors.verticalCenter: parent.verticalCenter
+                visible: end.manyLibraries && libraryId !== ""
+                libraryId: end.item?.library ?? ""
+                maximumWidth: PlayerMetrics.columnLibraryWidth
+            }
+        }
+    }
+
+    // shown only while the server is down: a cached copy plays offline, otherwise the track can't play
+    Component {
+        id: cloudSlot
+
+        Item {
+            width: end.serverDown || end.reserveCloud ? Theme.iconSizeSmall + Theme.spacingS : 0
+            height: Theme.iconSizeSmall
+
+            DIcon {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: end.serverDown
+                name: PlayerService.isCached(end.item) ? "cloud_done" : "cloud_off"
+                size: Theme.iconSizeSmall
+                color: end.textColor
+                Accessible.name: PlayerService.isCached(end.item) ? I18n.tr("Available offline", "track row cloud icon while the server is down") : I18n.tr("Server unreachable", "track row cloud icon while the server is down")
+            }
+        }
+    }
+
+    Component {
+        id: durationSlot
+
+        StyledText {
+            width: end.timeWidth
+            text: Format.duration(end.item?.duration ?? 0)
+            font.pixelSize: Theme.fontSizeSmall
+            color: end.textColor
+            horizontalAlignment: Text.AlignRight
+        }
+    }
+
+    Component {
+        id: addToPlaylistSlot
+
+        DActionButton {
+            iconName: UiConfig.actionIcon(end?.actions.type, "addToPlaylist")
+            tooltipText: UiConfig.actionLabel(end?.actions.type, "addToPlaylist")
+            Accessible.name: tooltipText
+            onClicked: end.actions.run("addToPlaylist", this)
+        }
+    }
+
+    Component {
+        id: playSlot
+
+        DIconButton {
+            iconName: "play_arrow"
+            iconFilled: true
+            Accessible.name: I18n.tr("Play %1", "play button, %1 is the album or playlist").arg(end?.item?.title ?? end?.item?.name ?? "")
+            onClicked: end.actions.run("play", this)
+        }
+    }
+
+    Component {
+        id: addedSlot
+
+        Item {
+            width: end.origin !== "" ? Theme.iconSizeSmall + Theme.spacingS : 0
+            height: Theme.iconSizeSmall
+
+            DIcon {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: end.origin === "auto"
+                name: end.autoIcon
+                size: Theme.iconSizeSmall
+                color: end.originColor
+                Accessible.name: I18n.tr("Added automatically", "queue row: a track the queue continued with")
+            }
+
+            DAddedIcon {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: end.origin === "hand"
+                size: Theme.iconSizeSmall
+                color: end.originColor
+                Accessible.name: I18n.tr("Added manually", "queue row: a track put in with play next or add to queue")
+            }
+        }
+    }
+
+    Component {
+        id: removeSlot
+
+        DActionButton {
+            iconName: "close"
+            tooltipText: UiConfig.actionLabel(end?.actions.type, "removeFromQueue")
+            Accessible.name: tooltipText
+            onClicked: end.actions.run("removeFromQueue", this)
+        }
+    }
+
+    Component {
+        id: moreSlot
+
+        // a gap so the button doesn't sit against the duration
+        Item {
+            width: moreButton.width + Theme.spacingS
+            height: moreButton.height
+
+            DActionButton {
+                id: moreButton
+                anchors.right: parent.right
+                iconName: "more_vert"
+                tooltipText: I18n.tr("More", "track row menu button")
+                Accessible.name: tooltipText
+                onClicked: end.actions.open(this)
+                Component.onCompleted: end.moreButton = this
             }
         }
     }

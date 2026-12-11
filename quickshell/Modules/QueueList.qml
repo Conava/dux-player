@@ -16,6 +16,15 @@ Item {
     // one frame at 60 Hz
     readonly property int autoScrollInterval: 16
     readonly property var items: PlayerService.queue
+    // where the queue plays from, a link while the header shows
+    readonly property string sourceLabel: PlayerService.playContext?.type ? UiConfig.contextLabel(PlayerService.playContext) : ""
+    // an ad hoc queue (CLI, Open with) has no page to open
+    readonly property bool sourceLinked: PlayerService.playContext?.type !== "adhoc"
+    readonly property int upNext: Math.max(0, items.length - 1 - PlayerService.queueIndex)
+    readonly property bool headerShown: UiConfig.queueHeaderOn && !selecting && !editing
+    // the full view's tabs, loaded at the start of the heading row in place of the title
+    property Component leading: null
+    readonly property bool hasLeading: leading !== null
     readonly property real remaining: Math.max(0, PlayerService.queueLeft - PlayerService.position)
     // the qids in the rows' order; during a drag the rows move ahead of the daemon's queue
     property var shown: []
@@ -118,6 +127,18 @@ Item {
         selectedQids = selectedSet[qid] ? selectedQids.filter(q => q !== qid) : selectedQids.concat([qid]);
     }
 
+    // Clear keeps the playing entry; Undo puts the rest back around it.
+    function clearQueue() {
+        if (items.length < 2)
+            return;
+        // taken on confirm: the track can change while the dialog is open
+        Router.askRemove(I18n.tr("Clear the queue?", "clear the queue confirmation title"), "", () => {
+            const snap = PlayerService.queueSnapshot();
+            PlayerService.queueClear();
+            Router.offerUndo(I18n.tr("Queue cleared", "toast after clearing the queue"), () => PlayerService.queueRestore(snap));
+        }, I18n.tr("Clear", "button that empties a list"));
+    }
+
     // Several entries go as one removal with one Undo, which puts each back at its place.
     function removeEntries(indexes) {
         const gone = indexes.map(i => items[i]?.qid);
@@ -163,7 +184,9 @@ Item {
             return;
         }
         const target = shown.slice(0, to).filter(q => items.some(e => e.qid === q)).length;
-        PlayerService.queueMove(now, Math.min(target, items.length - 1), () => root.sync());
+        // ids throw once this is destroyed; a captured object reads undefined, so the reply does nothing
+        const self = root;
+        PlayerService.queueMove(now, Math.min(target, items.length - 1), () => self.sync?.());
     }
 
     ListModel {
@@ -222,49 +245,154 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Theme.spacingL
-        height: Math.max(titleColumn.implicitHeight, actions.implicitHeight)
+        height: body.implicitHeight
 
         Column {
-            id: titleColumn
-            anchors.left: parent.left
-            anchors.right: actions.left
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.spacingXXS
+            id: body
+            width: parent.width
+            spacing: Theme.spacingXS
 
-            StyledText {
+            Item {
+                id: titleRow
                 width: parent.width
-                text: root.selecting ? Phrases.selected(root.selectedIndexes.length) : I18n.tr("Queue", "the play queue: panel, toggle")
-                font.pixelSize: Theme.fontSizeXLarge
-                color: Theme.surfaceText
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignLeft
+                visible: !root.headerShown || root.hasLeading
+                height: Math.max(titleColumn.implicitHeight, actionsInTitleRow ? actions.implicitHeight : 0)
+
+                Column {
+                    id: titleColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.rightMargin: titleRow.actionsInTitleRow ? actions.width + Theme.spacingXS : 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.spacingXXS
+
+                    Loader {
+                        width: parent.width
+                        active: root.hasLeading && !root.selecting
+                        visible: active
+                        sourceComponent: root.leading
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        visible: !root.hasLeading || root.selecting
+                        text: root.selecting ? Phrases.selected(root.selectedIndexes.length) : I18n.tr("Queue", "the play queue: panel, toggle")
+                        font.pixelSize: Theme.fontSizeXLarge
+                        color: Theme.surfaceText
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignLeft
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        visible: !root.headerShown
+                        text: Phrases.join(Phrases.tracks(root.items.length), I18n.tr("%1 left", "time left in the queue, %1 is a duration").arg(Format.duration(root.remaining)))
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignLeft
+                    }
+                }
+
+                // the actions share this row with the tabs, else the count line's
+                readonly property bool actionsInTitleRow: !root.headerShown || root.hasLeading
             }
 
-            StyledText {
+            Column {
                 width: parent.width
-                text: Phrases.join(Phrases.tracks(root.items.length), I18n.tr("%1 left", "time left in the queue, %1 is a duration").arg(Format.duration(root.remaining)))
-                font.pixelSize: Theme.fontSizeSmall
-                color: Theme.surfaceVariantText
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignLeft
+                visible: root.headerShown && root.sourceLabel !== ""
+
+                StyledText {
+                    width: parent.width
+                    text: I18n.tr("Playing from", "now playing: label before where the queue came from")
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignLeft
+                }
+
+                LinkText {
+                    width: parent.width
+                    text: root.sourceLabel
+                    Accessible.name: I18n.tr("Playing from", "now playing: label before where the queue came from") + " " + text
+                    onActivated: Router.openContext(PlayerService.playContext)
+                    linked: root.sourceLinked
+                    color: Theme.surfaceText
+                    font.pixelSize: Theme.fontSizeMedium
+                    font.weight: Theme.fontWeightMedium
+                    horizontalAlignment: Text.AlignLeft
+                }
+            }
+
+            // the switch keeps its own inset; reaching out by it lines its label up with the header text
+            Item {
+                width: parent.width
+                visible: root.headerShown && PlayerService.continueKnown
+                height: continueSwitch.height
+
+                DToggle {
+                    id: continueSwitch
+                    objectName: "continueSwitch"
+                    anchors.left: parent.left
+                    anchors.leftMargin: -Theme.spacingM
+                    anchors.right: parent.right
+                    text: I18n.tr("Continue playing", "queue end button that keeps filling the queue")
+                    checked: PlayerService.continuing
+                    enabled: root.items.length > 0
+                    onToggled: value => PlayerService.setContinuing(value)
+                }
+            }
+
+            Item {
+                id: countRow
+                width: parent.width
+                visible: root.headerShown
+                height: Math.max(countText.implicitHeight, clearText.implicitHeight, titleRow.actionsInTitleRow ? 0 : actions.implicitHeight)
+
+                StyledText {
+                    id: countText
+                    anchors.left: parent.left
+                    anchors.right: clearText.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Phrases.join(Phrases.upNext(root.upNext), I18n.tr("%1 left", "time left in the queue, %1 is a duration").arg(Format.duration(root.remaining)))
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignLeft
+                }
+
+                DButton {
+                    id: clearText
+                    objectName: "queueClear"
+                    anchors.right: parent.right
+                    anchors.rightMargin: titleRow.actionsInTitleRow ? 0 : actions.width + Theme.spacingXS
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("Clear", "button that empties a list")
+                    buttonHeight: Theme.buttonHeightXS
+                    backgroundColor: "transparent"
+                    textColor: Theme.primary
+                    enabled: root.items.length > 1
+                    onClicked: root.clearQueue()
+                }
             }
         }
 
         Row {
             id: actions
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
+            y: titleRow.actionsInTitleRow ? titleRow.y + (titleRow.height - height) / 2 : body.y + countRow.y + (countRow.height - height) / 2
             spacing: Theme.spacingXS
 
             DButton {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: !root.selecting && !root.editing
+                visible: !root.selecting && !root.editing && !root.headerShown
+                objectName: "queueClear"
                 text: I18n.tr("Clear", "button that empties a list")
                 buttonHeight: Theme.buttonHeightXS
                 backgroundColor: Theme.secondaryContainer
                 textColor: Theme.onSecondaryContainer
                 enabled: root.items.length > 1
-                onClicked: PlayerService.queueClear()
+                onClicked: root.clearQueue()
             }
 
             DActionButton {
@@ -386,79 +514,20 @@ Item {
                 id: continueButton
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                visible: PlayerService.continueKnown && !PlayerService.continuing && root.items.length > 0
-                text: I18n.tr("Continue with similar tracks", "queue end button that keeps filling the queue")
+                visible: !UiConfig.queueHeaderOn && PlayerService.continueKnown && !PlayerService.continuing && root.items.length > 0
+                text: I18n.tr("Continue playing", "queue end button that keeps filling the queue")
                 iconName: "all_inclusive"
                 backgroundColor: Theme.secondaryContainer
                 textColor: Theme.onSecondaryContainer
-                onClicked: PlayerService.continueQueue()
+                onClicked: PlayerService.setContinuing(true)
             }
         }
-        // reduce motion and speed None make every duration 0, so rows land at once
-        readonly property int moveDuration: Theme.animationsEnabled ? Theme.expressiveDurations.expressiveFastSpatial : 0
-        readonly property int fadeDuration: Theme.animationsEnabled ? Theme.expressiveDurations.expressiveEffects : 0
-        // an add interrupted mid-fade can leave rows displaced at partial opacity, so they always end at 1
-        displaced: Transition {
-            NumberAnimation {
-                property: "y"
-                duration: queueList.moveDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.expressiveCurves.expressiveFastSpatial
-            }
-            NumberAnimation {
-                properties: "opacity,scale"
-                to: 1
-                duration: 0
-            }
+        displaced: DListMotion.Displaced {}
+        move: DListMotion.Move {}
+        add: DListMotion.Add {
+            rise: PlayerMetrics.listRise
         }
-        move: Transition {
-            NumberAnimation {
-                property: "y"
-                duration: queueList.moveDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.expressiveCurves.expressiveFastSpatial
-            }
-            NumberAnimation {
-                properties: "opacity,scale"
-                to: 1
-                duration: 0
-            }
-        }
-        add: Transition {
-            NumberAnimation {
-                property: "opacity"
-                from: 0
-                to: 1
-                duration: queueList.fadeDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
-            }
-            NumberAnimation {
-                property: "y"
-                from: ViewTransition.destination.y + Theme.spacingM
-                duration: queueList.fadeDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
-            }
-        }
-        remove: Transition {
-            ParallelAnimation {
-                NumberAnimation {
-                    property: "opacity"
-                    to: 0
-                    duration: queueList.fadeDuration
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
-                }
-                NumberAnimation {
-                    property: "x"
-                    to: Theme.spacingXL
-                    duration: queueList.fadeDuration
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
-                }
-            }
-        }
+        remove: DListMotion.Remove {}
 
         delegate: Item {
             id: slot
@@ -469,6 +538,13 @@ Item {
             width: queueList.width
             height: entry.height + (stops ? root.stopMarkerHeight : 0)
             z: dragged ? 1 : 0
+            // DListView hides removed rows, also while their remove transition runs
+            property bool leaving: false
+            ListView.onRemove: leaving = queueList.remove.enabled
+            onVisibleChanged: {
+                if (leaving && !visible && opacity > 0)
+                    visible = true;
+            }
             // the view can release a far scrolled delegate, which would strand the drag
             Component.onDestruction: {
                 if (dragged)
@@ -503,7 +579,7 @@ Item {
                 firstInGroup: index === 0 || root.stopsBefore(index)
                 lastInGroup: index === queueList.count - 1 || slot.stops
                 Accessible.name: Phrases.named(track?.title ?? "", track?.artist ?? "")
-                Accessible.description: origin === "hand" ? I18n.tr("Added by you", "queue row: a track put in with play next or add to queue") : origin === "auto" ? I18n.tr("Added automatically", "queue row: a track the queue continued with") : ""
+                Accessible.description: origin === "hand" ? I18n.tr("Added manually", "queue row: a track put in with play next or add to queue") : origin === "auto" ? I18n.tr("Added automatically", "queue row: a track the queue continued with") : ""
                 onClicked: {
                     const modifiers = pressModifiers & (Qt.ControlModifier | Qt.ShiftModifier);
                     if (modifiers || root.selecting)

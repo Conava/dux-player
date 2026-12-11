@@ -1,3 +1,4 @@
+# headless-alone: measures frame gaps and click timing, which a loaded machine fails; takes every session slot
 # Pages and popups feel instant: frame gaps while an album page opens and closes and the full view opens and closes,
 # a menu and a dialog that open at their settled size, and a rating, a playlist reorder and a settings switch that
 # show their new value while the server (or the daemon) hasn't answered yet. Needs SERVER=1.
@@ -77,7 +78,7 @@ settles() { # NAME WANTED CMD...: the value is still right once the server has a
 
 hyprctl dispatch 'hl.dsp.window.float({action="set"})' >/dev/null
 hyprctl dispatch 'hl.dsp.window.resize({x=1600,y=1000})' >/dev/null
-sleep 1
+settle 1
 look dark bento
 dp play "$W/music" >/dev/null
 sleep 3
@@ -89,36 +90,36 @@ album=$(ask albumId "First Light")
 # 1. frame gaps. The first visit builds everything cold; only the second counts.
 leg album-first-open open "album $album"
 ui back
-sleep 1.5
+settle 1.5
 leg album-open open "album $album"
 leg home-back back
 leg album-open-again open "album $album"
 ui back
-sleep 1.5
+settle 1.5
 leg fullview-open expand true
 leg fullview-close expand false
 shot snappy-gaps
 
 # 2. a menu and a dialog open at their settled size
 ui open album "$album"
-sleep 1.5
+settle 1.5
 read -r px py < <(ask trackPoint)
 read -r wx wy _ _ < <(geometry '%d %d %d %d')
 [ -n "$px" ] || fail "no track row on the album page"
 ui popupsStart
 rclick "$((wx + px))" "$((wy + py))"
-sleep 1.5
+settle 1.5
 shot snappy-menu
 sizes menu menu "a track menu opens at its settled size"
 wtype -k Escape
-sleep 1
+settle 1
 ui popupsStart
 ui showDetails "First Light 1"
-sleep 2
+settle 2
 shot snappy-dialog
 sizes dialog dialog "the details dialog opens at its settled size"
 wtype -k Escape
-sleep 1
+settle 1
 
 # 3. a rating, a playlist reorder and a settings switch show at once; the server holds its answers for DELAY ms
 echo "$DELAY" >"$W/server/delay"
@@ -154,7 +155,7 @@ rm -f "$W/server/delay"
 
 # the switch is a daemon setting, so the daemon is the one to hold back: stopped, it answers nothing
 ui settings general
-sleep 2
+settle 2
 label="Keep running in the background"
 on=$(ask toggleOn "$label")
 if [ "$on" = -1 ]; then

@@ -134,6 +134,7 @@ var needs = map[string][]string{
 	source.CapPlaylistReorder: {"getPlaylist", "createPlaylist"},
 	source.CapPlaylistDelete:  {"deletePlaylist"},
 	source.CapScrobble:        {"scrobble"},
+	source.CapLyrics:          {"getLyricsBySongId"},
 }
 
 func (s *Source) FilterCapabilities(caps []string) []string {

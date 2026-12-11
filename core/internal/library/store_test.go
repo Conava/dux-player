@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Conava/dux-player/core/internal/loudness"
@@ -296,4 +297,105 @@ func TestSimilarQueries(t *testing.T) {
 	}
 	require.Greater(t, len(seenA), 10, "artist pool is a random slice")
 	require.Greater(t, len(seenG), 10, "genre pool is a random slice")
+}
+
+func TestAlbumMovesFollowChainsAndEndWhereAnAlbumIsBack(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.db"))
+	require.NoError(t, err)
+	defer s.Close()
+	require.NoError(t, s.AddLibrary(ctx, source.Library{ID: "l", Kind: "local", Name: "L", Enabled: true}))
+	artists := []source.ArtistRef{{ID: "ar", Name: "Ar"}}
+	gen := int64(0)
+	// scan indexes the folder's one track and groups it into album.
+	scan := func(album string) {
+		gen++
+		b, err := s.Begin(ctx, "l", gen)
+		require.NoError(t, err)
+		tr := IndexedTrack{Path: "/m/x/1.flac", AlbumArtists: artists}
+		tr.Library, tr.ID, tr.AlbumID, tr.ArtistID = "l", "t", "a", "ar"
+		require.NoError(t, b.PutTrack(ctx, tr, ""))
+		tracks, err := b.FolderTracks(ctx, "/m/x")
+		require.NoError(t, err)
+		_, err = b.RegroupFolder(ctx, "/m/x", []AlbumGroup{{ID: album, Name: album, Artist: "Ar", Artists: artists, Tracks: tracks}})
+		require.NoError(t, err)
+		_, err = b.Finish(ctx)
+		require.NoError(t, err)
+	}
+	moves := func() map[string]string {
+		m, err := s.AlbumMoves(ctx, "l")
+		require.NoError(t, err)
+		return m
+	}
+	scan("a")
+	assert.Empty(t, moves(), "a new track moves nothing")
+	scan("b")
+	scan("c")
+	assert.Equal(t, map[string]string{"a": "c", "b": "c"}, moves())
+	require.NoError(t, s.SetMark(ctx, "l", source.ItemAlbum, "c", new(true), nil))
+	scan("a")
+	assert.Equal(t, map[string]string{"b": "a", "c": "a"}, moves(), "a is an album again, its old move is over")
+	got, err := s.Album(ctx, "l", "b")
+	require.NoError(t, err)
+	assert.Equal(t, "a", got.ID)
+	assert.True(t, got.Favorite, "the favorite went along")
+}
+
+// Folder grouping needs every local file reread once; a server's rows have
+// no file and keep what the last sync stored.
+func TestTheGroupingMigrationRereadsLocalFilesOnly(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "library.db")
+	old, err := OpenDB(ctx, path, migrations[:len(migrations)-1])
+	require.NoError(t, err)
+	_, err = old.ExecContext(ctx, `INSERT INTO libraries (id, kind, name) VALUES ('loc', 'local', 'Music'), ('srv', 'jellyfin', 'Server');
+		INSERT INTO tracks (library_id, id, path, title, artist, artist_id, album, album_id, album_artist, size, mtime, scan_gen)
+			VALUES ('loc', 'a', '/m/a.flac', 'A', 'Ar', 'ar', 'Al', 'al', 'Ar', 10, 5, 1),
+				('srv', 'b', '', 'B', 'Ar', 'ar', 'Al', 'al', 'Ar', 0, 5, 1);`)
+	require.NoError(t, err)
+	require.NoError(t, old.Close())
+
+	s, err := Open(ctx, path)
+	require.NoError(t, err)
+	defer s.Close()
+	stale, err := s.Stale(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"loc"}, stale)
+	var mtime int64
+	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT mtime FROM tracks WHERE id = 'b'").Scan(&mtime))
+	assert.Equal(t, int64(5), mtime)
+}
+
+func TestTracksByGenreMatchesEachGenreFolded(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.db"))
+	require.NoError(t, err)
+	defer s.Close()
+	require.NoError(t, s.AddLibrary(ctx, source.Library{ID: "l", Kind: "local", Name: "L", Enabled: true}))
+	b, err := s.Begin(ctx, "l", 1)
+	require.NoError(t, err)
+	for id, genre := range map[string]string{"1": "Rock; Pop", "2": "rock", "3": "Rockabilly", "4": "Électro; Rock", "5": ""} {
+		tr := IndexedTrack{Path: "/m/" + id + ".flac"}
+		tr.Library, tr.ID, tr.AlbumID, tr.ArtistID, tr.Genre = "l", id, "al", "ar", genre
+		require.NoError(t, b.PutTrack(ctx, tr, ""))
+	}
+	_, err = b.Finish(ctx)
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		genre string
+		want  []string
+	}{
+		{"Rock", []string{"1", "2", "4"}},
+		{"POP", []string{"1"}},
+		{"electro", []string{"4"}},
+		{"Rock; Pop", []string{}},
+	} {
+		got, err := s.TracksByGenre(ctx, "l", tt.genre, 10)
+		require.NoError(t, err)
+		ids := []string{}
+		for _, tr := range got {
+			ids = append(ids, tr.ID)
+		}
+		assert.ElementsMatch(t, tt.want, ids, tt.genre)
+	}
 }

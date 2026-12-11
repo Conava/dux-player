@@ -4,7 +4,7 @@ const path = require("path");
 const assert = require("assert");
 
 const source = fs.readFileSync(path.join(__dirname, "../Common/Layouts.js"), "utf8").replace(".pragma library", "");
-const L = new Function(source + "; return { migrate, needsMigration, effective, problems, setSurface, setItem, setPageOptions, setKindDefault, resetKind, pageOptions, savedViewOptions, kindDefault, changedPages, parseImport, cleanSurface, resetAll, resetKindDefault, accepts, keepUnchanged, setNowPlaying, extraTop, columnSort, columnSize, withColumnSizes, sizeName, sizeValue, artColorMode, canAddCustom, sortTemplate, newCustomLine, setOptionsAt };")();
+const L = new Function(source + "; return { typesFor, migrate, needsMigration, effective, problems, setSurface, setItem, setPageOptions, setKindDefault, resetKind, pageOptions, savedViewOptions, kindDefault, changedPages, parseImport, cleanSurface, resetAll, resetKindDefault, accepts, keepUnchanged, setNowPlaying, extraTop, columnSort, sortKeys, columnSize, withColumnSizes, sizeName, sizeValue, artColorMode, canAddCustom, sortTemplate, newCustomLine, setOptionsAt };")();
 
 const types = (list) => list.filter(i => !i.hidden).map(i => i.type);
 const zoneTypes = (eff, id, zone) => types(eff.surfaces[id].zones[zone]);
@@ -127,7 +127,10 @@ const edited = {
         "barStyle": "m3e",
         "sideStyle": "m3e",
         "playerLook": "card",
-        "paneLook": "player"
+        "paneLook": "player",
+        "background": "plain",
+        "paneTabs": true,
+        "queueHeader": true
     });
     for (const zone of ["top", "seek", "controls", "bottom"])
         assert.deepStrictEqual(zoneTypes(eff, "fullBento", zone), edited.nowPlaying.zones[zone], "fullBento " + zone);
@@ -212,7 +215,10 @@ const migrations = [
                 "barStyle": "bento",
                 "sideStyle": "bento",
                 "playerLook": "card",
-        "paneLook": "player"
+        "paneLook": "player",
+        "background": "plain",
+        "paneTabs": true,
+        "queueHeader": true
             });
             assert.deepStrictEqual(eff.sidePanes, ["cover", "lyrics", "queue"]);
         }],
@@ -317,7 +323,10 @@ const migrations = [
                 "barStyle": "m3e",
                 "sideStyle": "m3e",
                 "playerLook": "card",
-        "paneLook": "player"
+        "paneLook": "player",
+        "background": "plain",
+        "paneTabs": true,
+        "queueHeader": true
             });
         }],
     ["the oldest bar without its seekbar", {
@@ -918,7 +927,7 @@ const withZone = (id, zone, list) => {
 const lineCases = [
     ["search tracks", "search", ["artist", "album"]],
     ["tracks", "tracks", ["artist", "album"]],
-    ["album", "album", []]
+    ["album: the track artist on every row", "album", ["artist"]]
 ];
 for (const [name, kind, expected] of lineCases)
     assert.deepStrictEqual(L.pageOptions(L.effective({}), kind, "").lines, expected, name);
@@ -1056,6 +1065,74 @@ for (const [name, run, expected] of protoCases)
     assert.strictEqual(L.effective(L.setNowPlaying({}, {
         "playerLook": "attached"
     })).nowPlaying.playerLook, "attached");
+}
+
+// Player look and the full view's options: only known values are stored
+{
+    const np = patch => L.effective(L.setNowPlaying({}, patch)).nowPlaying;
+    assert.strictEqual(np({
+        "playerLook": "floating"
+    }).playerLook, "floating");
+    assert.strictEqual(L.effective({
+        "nowPlaying": {
+            "playerLook": "pill"
+        }
+    }).nowPlaying.playerLook, "card");
+    const bad = {
+        "background": "fog",
+        "paneTabs": "no",
+        "queueHeader": "no"
+    };
+    const stored = L.effective({
+        "nowPlaying": bad
+    }).nowPlaying;
+    assert.deepStrictEqual([stored.background, stored.paneTabs, stored.queueHeader], ["plain", true, true]);
+    assert.deepStrictEqual([np(bad).background, np(bad).paneTabs, np(bad).queueHeader], ["plain", true, true]);
+    const off = np({
+        "background": "blur",
+        "paneTabs": false,
+        "queueHeader": false
+    });
+    assert.deepStrictEqual([off.background, off.paneTabs, off.queueHeader], ["blur", false, false]);
+}
+
+// The bar's Across the top line: empty by default, keeps a seekbar, and the side panel following the bar takes its buttons
+{
+    const withAcross = L.effective({
+        "surfaces": {
+            "bar": {
+                "zones": {
+                    "across": [{
+                            "type": "seekbar"
+                        }, {
+                            "type": "favorite"
+                        }]
+                }
+            }
+        }
+    });
+    assert.deepStrictEqual(L.effective({}).surfaces.bar.zones.across, []);
+    assert.deepStrictEqual(zoneTypes(withAcross, "bar", "across"), ["seekbar", "favorite"]);
+    assert.ok(L.typesFor("bar", "across").indexOf("seekbar") >= 0);
+    const top = zoneTypes(withAcross, "side", "top");
+    assert.ok(top.indexOf("favorite") >= 0 && top.indexOf("seekbar") < 0);
+}
+
+// The Play/pause label option is a boolean that defaults to off, on every surface
+{
+    for (const [id, zone] of [["bar", "controls"], ["fullM3e", "controls"], ["side", "controls"], ["fullBento", "controls"]]) {
+        const label = value => L.cleanSurface(id, {
+                "zones": {
+                    [zone]: [{
+                            "type": "playPause",
+                            "options": {
+                                "label": value
+                            }
+                        }]
+                }
+            }).zones[zone][0].options.label;
+        assert.deepStrictEqual([label(true), label("yes"), label(undefined)], [true, false, false], id);
+    }
 }
 
 // Art shape and rotation: a stored value outside the schema falls back to the surface's own default
@@ -1387,6 +1464,22 @@ assert.deepStrictEqual(L.extraTop("junk"), {});
     assert.strictEqual(o.lineOptions.album.size, 0.5);
 }
 
+// the Speed dial and Genre chips shelves are known types the Home picker offers, and keep their options
+{
+    for (const type of ["speedDial", "genreChips"]) {
+        assert.ok(L.typesFor("home", "shelves").indexOf(type) >= 0, type);
+    }
+    const eff = L.effective({ "surfaces": { "home": { "zones": { "shelves": [{ "id": "s1", "type": "speedDial", "options": { "size": "l" } }] } } } });
+    assert.deepStrictEqual(eff.surfaces.home.zones.shelves.map(s => [s.type, s.options.size]), [["speedDial", "l"]]);
+}
+
+// Collection tiles is kept only as a boolean
+{
+    const read = v => L.pageOptions(L.effective({ "lists": { "defaults": { "playlists": { "collectionTiles": v } } } }), "playlists", "").collectionTiles;
+    assert.strictEqual(read(true), true);
+    assert.strictEqual(read("yes"), undefined);
+}
+
 // a custom page's own options are checked on load: a bad value is dropped, a good one survives
 {
     const view = (options, icon) => ({ "savedViews": [{ "id": "v1", "name": "V", "type": "tracks", "options": options, "icon": icon }] });
@@ -1419,3 +1512,37 @@ for (const [raw, want] of [
     [{ "artColorMode": "off", "artColors": true, "artColorsApp": true }, "off"],
     [{ "artColorMode": "bogus", "artColors": true, "artColorsApp": true }, "app"],
 ]) assert.strictEqual(L.artColorMode(raw), want, JSON.stringify(raw));
+
+// the narrow sort menu: the number column's key, the custom columns' keys, then the built-in ones, once each
+{
+    const builtin = ["title", "artist", "year", "playCount"];
+    const o = { "lines": ["artist", "custom:k1"], "lineOptions": { "title": { "sort": "albumArtist" }, "custom:k1": { "sort": "year" } } };
+    assert.deepStrictEqual(L.sortKeys({}, "", builtin, "title"), builtin);
+    assert.deepStrictEqual(L.sortKeys({}, "position", builtin, "position"), ["position"].concat(builtin));
+    assert.deepStrictEqual(L.sortKeys(o, "", builtin, "playCount"), ["year", "albumArtist", "artist", "playCount"], "a column's Sort by replaces its own key, and a key is listed once");
+    assert.deepStrictEqual(L.sortKeys({ "lines": ["custom:k2"] }, "", builtin, "custom:k2"), ["custom:k2"].concat(builtin));
+    assert.deepStrictEqual(L.sortKeys({}, "", builtin, "bitrate"), builtin.concat(["bitrate"]), "the current key stays listed");
+    assert.deepStrictEqual(L.sortKeys({}, "", builtin, ""), builtin, "a random order has no key to add");
+}
+
+// an album page that chose its lines keeps them
+{
+    const stored = { "version": 2, "lists": { "defaults": {}, "overrides": { "album:l:a": { "lines": ["year"] }, "album:l:b": { "group": "" } } } };
+    assert.deepStrictEqual(L.pageOptions(L.effective(stored), "album", "l:a").lines, ["year"]);
+    assert.deepStrictEqual(L.pageOptions(L.effective(stored), "album", "l:b").lines, ["artist"], "another change leaves the lines at the default");
+}
+
+// the queue offers Play next once (move the entry); a stored queue layout with the old copying one drops it
+{
+    for (const zone of ["hover", "menu"])
+        assert.strictEqual(L.typesFor("queue", zone).indexOf("playNext"), -1, zone);
+    const entry = type => ({ "type": type });
+    const stored = { "version": 2, "items": { "queue": { "contextSameAsMenu": false, "zones": { "hover": [entry("playNext"), entry("playAfter")], "menu": [entry("playAfter"), entry("playNext"), entry("addToQueue")], "context": [entry("playNext")] } } } };
+    const queue = L.effective(stored).items.queue;
+    assert.deepStrictEqual(types(queue.zones.hover), ["playAfter"]);
+    assert.deepStrictEqual(types(queue.zones.menu), ["playAfter", "addToQueue"]);
+    assert.deepStrictEqual(types(queue.zones.context), []);
+    const written = L.setItem(stored, "queue", {});
+    assert.deepStrictEqual(written.items.queue.zones.menu.map(i => i.type), ["playAfter", "addToQueue"], "the next write leaves it out of the file");
+    assert.deepStrictEqual(types(L.effective(stored).items.track.zones.hover), ["playNext", "addToQueue"], "tracks keep theirs");
+}

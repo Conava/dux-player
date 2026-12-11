@@ -11,10 +11,11 @@ expect() {
 }
 status() { dp ipc player.status | python3 -I -c "import json, sys; d = json.load(sys.stdin); d = d.get('result', d); print(eval(sys.argv[1]))" "$1"; }
 state() { status 'd["state"]'; }
-pos() { status 'round(d["position"])'; }
+# floor, not round: a position of x.5 would round the other way after a seek of 5 s
+pos() { status 'int(d["position"])'; }
 track() { status 'd["track"]["id"]'; }
 view() { ask nowPlaying | tr -d '\n'; }
-key() { wtype "$@"; sleep 0.8; }
+key() { wtype "$@"; settle 0.8 100; }
 
 pointer m 1278 720
 sleep 0.2
@@ -27,7 +28,7 @@ shot keys-start
 
 # Shuffle all, at 200,185: the click leaves it focused
 click 200 185
-sleep 1.5
+settle 1.5
 expect "playing after the click" "$(state)" "playing"
 key -k space
 expect "space after a click pauses" "$(state)" "paused"
@@ -37,7 +38,7 @@ key -k space
 expect "space on a Tab-focused button is the button's" "$(state)" "paused"
 # a click takes the focus back from the Tab-focused button
 click 200 185
-sleep 1.5
+settle 1.5
 
 dp pause >/dev/null
 sleep 0.5
@@ -49,7 +50,7 @@ expect "left seeks back" "$(pos)" "$p"
 
 t=$(track)
 key -M ctrl -k Right -m ctrl
-sleep 1
+settle 1
 [ "$(track)" != "$t" ] && n=changed || n=same
 expect "ctrl+right changes the track" "$n" "changed"
 
@@ -62,10 +63,10 @@ expect "right stops short of the end" "$(track)" "$t"
 dp stop >/dev/null
 sleep 1
 L="$XDG_STATE_HOME/dplayer/ui.log"
-from=$(($(wc -l <"$L") + 1))
+from=$(logmark "$L")
 key -k Right
 key -k Left
-expect "arrows send no seek when stopped" "$(tail -n "+$from" "$L" | grep -c 'player.seek')" "0"
+expect "arrows send no seek when stopped" "$(logsince "$L" "$from" | grep -c 'player.seek')" "0"
 dp resume >/dev/null
 sleep 1.5
 dp pause >/dev/null
@@ -78,7 +79,7 @@ expect "f closes the view" "$(view)" "false"
 
 go tracks
 ui focusSearch
-sleep 1
+settle 1
 t=$(track)
 s=$(state)
 p=$(pos)
@@ -93,6 +94,25 @@ expect "position kept in the field" "$(pos)" "$p"
 expect "view kept in the field" "$(view)" "false"
 key -k Escape
 key -k Escape
+
+# Down in the search field moves the focus to the first result, Enter opens it
+go search
+ui focusSearch
+settle 1
+for c in T e s t " " A l b u m; do
+    key "$c"
+done
+settle 1.5
+shot keys-search
+key -k Down
+n=$(ask focusName | tr -d '\n')
+expect "down from the search field focuses the first result" "${n%%,*}" "Test Album"
+ui focusSearch
+settle 0.5
+key -k Return
+settle 1
+expect "enter in the search field opens the first result" "$(ask route | tr -d '\n')" "album/$(ask albumId "Test Album" | tr -d '\n')"
+go tracks
 
 # one key at a time, or a pair like Space and Ctrl+Space would cancel out
 covered() {
@@ -120,7 +140,7 @@ covered() {
 }
 
 element sleep bar
-sleep 1
+settle 1
 covered "a dialog"
 key -k Escape
 shot keys
@@ -152,7 +172,7 @@ look dark bento
 go tracks
 expand true
 element device view
-sleep 1.5
+settle 1.5
 shot keys-sheet
 expect "the sheet opens" "$(sheet)" "true"
 dp pause >/dev/null
@@ -165,7 +185,7 @@ expect "left under the sheet" "$(pos)" "$p"
 key -k f
 expect "f under the sheet" "$(view)" "true"
 wtype -M alt -k Left -m alt
-sleep 0.8
+settle 0.8 150
 expect "alt+left under the sheet" "$(view)" "true"
 pointer b
 sleep 0.8
@@ -174,7 +194,7 @@ s=$(state)
 key -k space
 expect "space under the sheet" "$(state)" "$s"
 element device view
-sleep 1
+settle 1
 key -k Escape
 expect "escape closes the sheet" "$(sheet)" "false"
 expect "escape keeps the view" "$(view)" "true"
@@ -184,10 +204,10 @@ expand false
 go albums
 go tracks
 click 2445 1352
-sleep 1
+settle 1
 shot keys-volume
 wtype -M alt -k Left -m alt
-sleep 0.8
+settle 0.8 150
 expect "alt+left under the volume panel" "$(ask route | tr -d '\n')" "tracks/"
 key -k f
 expect "f under the volume panel" "$(view)" "false"
@@ -196,30 +216,58 @@ key -k Escape
 dp pause >/dev/null
 go tracks
 ui edit tracks
-sleep 2
+settle 2
 # Sort by, at 1093,333 (left column of the two-column edit block); a click anywhere closes it
 click 1093 333
-sleep 1
+settle 1
 shot keys-dropdown
 covered "a dropdown"
 key -k Down
 key -k Return
-sleep 1
+settle 1
 shot keys-dropdown-picked
 
 # the Artist column's row, at 1787,301, opens its options dialog; Escape closes it
 click 1787 301
-sleep 1
+settle 1
 shot keys-column-dialog
 covered "a column's options dialog"
 key -k Escape
-sleep 0.5
+settle 0.5 150
 shot keys-column-closed
+go tracks
+
+# with title bars off, the Settings entry at the foot of each rail is a Tab stop and Enter opens Settings
+ui titleBars false
+for style in rail railLabels; do
+    ui navStyle $style
+    settle 1
+    go tracks
+    reached=no
+    for _ in $(seq 1 120); do
+        wtype -k Tab
+        sleep 0.05
+        f=$(ask focused)
+        case "$f" in *railSettings*) reached=yes && break ;; esac
+    done
+    fact_last=$f
+    echo "last focus $style: $fact_last" >>"$W/out/facts.txt"
+    expect "$style: Tab reaches the Settings entry" "$reached" "yes"
+    shot keys-$style-settings
+    key -k Return
+    settle 2
+    expect "$style: Enter on the Settings entry opens settings" "$(hyprctl clients -j | python3 -I -c 'import json, sys; print(len(json.load(sys.stdin)))')" "2"
+    hyprctl dispatch 'hl.dsp.window.close()' >/dev/null
+    settle 1
+done
+ui navStyle auto
+ui titleBars true
+settle 1
 go tracks
 
 # the window's overflow menu, at 2417,49: Settings, Quit
 click 2417 49
-sleep 1
+settle 1
 shot keys-menu
 covered "a menu"
 key -k Escape
@@ -228,10 +276,10 @@ expect "escape closes the menu and f works again" "$(view)" "true"
 key -k f
 
 click 2417 49
-sleep 1
+settle 1
 key -k Down
 key -k space
-sleep 2
+settle 2
 expect "space picks the highlighted entry" "$(hyprctl clients -j | python3 -I -c 'import json, sys; print(len(json.load(sys.stdin)))')" "2"
 
 [ "$failed" = 0 ]

@@ -17,6 +17,7 @@ stop() {
 }
 cleanup() {
     trap '' EXIT TERM INT HUP
+    [ -n "${started:-}" ] && declare -F profile_report >/dev/null && profile_report $((${EPOCHREALTIME/./} - started))
     local sock daemon=
     sock=$(ls "$XDG_RUNTIME_DIR"/dplayer-*.sock 2>/dev/null | head -1)
     sock=${sock##*dplayer-}
@@ -43,7 +44,8 @@ K=$!
 wait_for "the kwin socket $XDG_RUNTIME_DIR/wayland-kv" 20 test -S "$XDG_RUNTIME_DIR/wayland-kv"
 cat >"$W/hypr.lua" <<'H'
 hl.monitor({ output = "WAYLAND-1", mode = "2560x1440@60", position = "0x0", scale = 1 })
-hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true } })
+-- The compositor's own fades and slides run on its clock, not the app's: shots and the quiet waits would trail them
+hl.config({ animations = { enabled = false }, misc = { disable_hyprland_logo = true, disable_splash_rendering = true } })
 H
 WAYLAND_DISPLAY=wayland-kv setpriv --pdeathsig KILL setsid Hyprland -c "$W/hypr.lua" >"$W/out/hyprland.log" 2>&1 &
 H=$!
@@ -84,15 +86,13 @@ test_library=$(printf '%s' "$added" | python3 -Ic 'import json, sys; print(json.
 scanned() { rpc browse.albums "{\"library\":\"$test_library\"}" 1000000 | python3 -Ic 'import json, sys; sys.exit(not json.load(sys.stdin).get("result"))'; }
 wait_for "the Test library scan" 30 scanned
 wait_for "the window's headless IPC target" 30 ask route
-# The UI's own log says which runtime it loaded; the library being installed but unused is a failure unless qs was forced.
+ask quietMs main >/dev/null
+# The UI's own log says which runtime it loaded.
 if grep -q "Loaded runtime library" "$XDG_STATE_HOME/dplayer/ui.log" 2>/dev/null; then
     echo "runtime: dux-qt-base"
 else
-    echo "runtime: qs"
-    if [ -z "${DPLAYER_QS_CHILD:-}" ] && ldconfig -p | grep -q libdux-qt-base.so.0; then
-        echo "dux-qt-base is installed but the UI did not load it: $(head -3 "$XDG_STATE_HOME/dplayer/ui.log")"
-        exit 1
-    fi
+    echo "the UI did not load dux-qt-base: $(head -3 "$XDG_STATE_HOME/dplayer/ui.log")"
+    exit 1
 fi
 if [ -n "${SERVER:-}" ]; then
     for _ in $(seq 1 40); do
@@ -110,6 +110,8 @@ if [ -n "${SERVER:-}" ]; then
     done
     [ -n "$synced" ] || { echo "the server library did not finish its catalog sync"; exit 1; }
 fi
+rm -f "$W/out/profile.log"
+started=${EPOCHREALTIME/./}
 . "$SCENARIO"
 status=$?
 qs log -p "$W/tree" >"$W/out/ui.log" 2>&1

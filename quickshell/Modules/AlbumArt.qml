@@ -22,6 +22,8 @@ ClippingRectangle {
     property string placeholderIcon: "album"
 
     readonly property var pair: Theme.accent(accent)
+    // nothing to show but the placeholder icon
+    readonly property bool bare: source === "" && pair === null
     readonly property string source: imageUrl !== "" ? imageUrl : item ? PlayerService.coverUrl(item) : ""
     // Decoded in power-of-two steps, so resizing the window rarely reloads the cover; a reload keeps showing it.
     readonly property int decodeSize: Math.pow(2, Math.ceil(Math.log2(Math.max(width, height, 1) * Screen.devicePixelRatio)))
@@ -49,6 +51,12 @@ ClippingRectangle {
         blurIn.restart();
     }
 
+    function unblur() {
+        swapPending = false;
+        blurOut.stop();
+        blurIn.restart();
+    }
+
     function settle() {
         blurOut.stop();
         blurIn.stop();
@@ -59,8 +67,9 @@ ClippingRectangle {
     onSourceChanged: {
         if (!handoff)
             return;
+        // back to the cover still showing: it sharpens again instead of jumping
         if (source === shown)
-            return settle();
+            return handingOff ? unblur() : settle();
         if (shown === "" || source === "" || !showsCover || !visible || !Theme.animationsEnabled) {
             settle();
             shown = source;
@@ -81,21 +90,32 @@ ClippingRectangle {
     radius: Theme.cornerRadiusM
     Accessible.ignored: true
 
-    DMaterialShape {
-        anchors.centerIn: parent
-        visible: !root.showsCover && root.pair !== null
-        width: Math.round(parent.width * PlayerMetrics.artShapeRatio)
-        height: width
-        shape: root.shape
-        color: root.pair?.onContainer ?? Theme.onSecondaryContainer
+    // built on a later frame and only while shown: the shape costs about as much as the rest of the art
+    Loader {
+        anchors.fill: parent
+        active: !root.showsCover && root.pair !== null
+        asynchronous: true
+
+        sourceComponent: DMaterialShape {
+            anchors.centerIn: parent
+            width: Math.round(parent.width * PlayerMetrics.artShapeRatio)
+            height: width
+            shape: root.shape
+            color: root.pair?.onContainer ?? Theme.onSecondaryContainer
+        }
     }
 
-    DIcon {
-        anchors.centerIn: parent
-        visible: !root.showsCover && root.pair === null
-        name: root.placeholderIcon
-        size: Math.round(parent.width * PlayerMetrics.artShapeRatio)
-        color: Theme.onSecondaryContainer
+    Loader {
+        anchors.fill: parent
+        active: !root.showsCover && root.pair === null
+        asynchronous: true
+
+        sourceComponent: DIcon {
+            anchors.centerIn: parent
+            name: root.placeholderIcon
+            size: Math.round(parent.width * PlayerMetrics.artShapeRatio)
+            color: Theme.onSecondaryContainer
+        }
     }
 
     Image {
@@ -104,7 +124,7 @@ ClippingRectangle {
         visible: root.showsCover
         source: root.handoff ? root.shown : root.source
         opacity: 1 - 0.6 * Math.min(1, Math.max(0, root.blur))
-        scale: root.entering ? 1 + 0.05 * Math.max(0, root.blur) : 1
+        scale: root.entering ? 1 + PlayerMetrics.handoffScalePush * Math.max(0, root.blur) : 1
         layer.enabled: root.handingOff
         layer.effect: MultiEffect {
             blurEnabled: true

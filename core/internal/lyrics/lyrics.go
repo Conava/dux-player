@@ -41,12 +41,6 @@ const (
 	ServerSource = "server"
 )
 
-// ServerLyrics is a library whose server serves lyrics for its tracks
-// (OpenSubsonic songLyrics, Jellyfin). Empty lyrics mean none.
-type ServerLyrics interface {
-	Lyrics(ctx context.Context, id string) (*duxlyrics.Lyrics, error)
-}
-
 // Libraries is the part of the library manager lyrics need.
 type Libraries interface {
 	Get(id string) (source.Source, error)
@@ -922,7 +916,7 @@ func (s *Service) request(ctx context.Context, t source.Track, order []duxlyrics
 			req.FileURL = (&url.URL{Scheme: "file", Path: path}).String()
 		}
 	}
-	if _, ok := src.(ServerLyrics); ok && slices.Contains(order, ServerSource) {
+	if _, ok := src.(source.ServerLyrics); ok && slices.Contains(order, ServerSource) {
 		return req, duxlyrics.Provider(serverPrefix + t.Library + ":" + t.ID)
 	}
 	return req, ""
@@ -1272,7 +1266,7 @@ func (s *Service) resolve(id duxlyrics.Provider) (duxlyrics.Source, bool) {
 	if err != nil {
 		return duxlyrics.Source{}, false
 	}
-	sl, ok := src.(ServerLyrics)
+	sl, ok := src.(source.ServerLyrics)
 	if !ok {
 		return duxlyrics.Source{}, false
 	}

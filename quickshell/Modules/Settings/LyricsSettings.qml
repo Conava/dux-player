@@ -5,20 +5,37 @@ import qs.Common
 import qs.Services
 import qs.Modules
 import qs.DCommon.Widgets
+import qs.Widgets
 
 SettingsPage {
     id: root
 
     readonly property var providers: PlayerService.lyricsProviders
+    readonly property bool serverLyrics: CatalogService.libraries.some(l => (l.capabilities ?? []).indexOf("lyrics") >= 0)
+    // the server row is hidden without a library that has lyrics; the list shows the rest and keeps the full order
+    readonly property var shownIndices: root.providers.map((p, i) => i).filter(i => root.serverLyrics || root.providers[i].id !== "server")
+    readonly property var shownProviders: root.shownIndices.map(i => root.providers[i])
+
+    // indices are positions in the shown list; a hidden entry keeps its place in the full order
+    function moveShown(indices) {
+        const order = root.providers.map((p, i) => i);
+        const placed = indices.map(i => root.shownIndices[i]);
+        let next = 0;
+        for (let pos = 0; pos < order.length; pos++) {
+            if (root.shownIndices.indexOf(pos) >= 0)
+                order[pos] = placed[next++];
+        }
+        PlayerService.moveLyricsProviders(order);
+    }
 
     SettingsPageIntro {
-        text: I18n.tr("Lyrics files next to the music come first, then the providers in order. Drag to reorder.", "lyrics settings intro")
+        text: I18n.tr("Local lyrics files first, then the providers below.", "lyrics settings intro")
     }
 
     SettingsCard {
         SettingsToggleRow {
             text: I18n.tr("Show lyrics", "lyrics master setting")
-            description: I18n.tr("Looks up lyrics online. Title, artist, album and length are sent to the providers below.", "lyrics master setting description")
+            description: I18n.tr("Sends title, artist, album and length to the providers below.", "lyrics master setting description")
             checked: SettingsService.settings.lyrics
             onToggled: value => SettingsService.setSetting("lyrics", value)
         }
@@ -26,7 +43,7 @@ SettingsPage {
         SettingsToggleRow {
             text: I18n.tr("Lyrics for downloaded tracks", "lyrics setting")
             keywords: "offline cache"
-            description: I18n.tr("Looks up lyrics when a track is downloaded. When off, only lyrics of played tracks are kept.", "lyrics setting description")
+            description: I18n.tr("Looks up lyrics when a track is downloaded.", "lyrics setting description")
             enabled: SettingsService.settings.lyrics
             checked: SettingsService.settings.lyricsForDownloads
             onToggled: value => SettingsService.setSetting("lyricsForDownloads", value)
@@ -76,10 +93,19 @@ SettingsPage {
         SettingsToggleRow {
             text: I18n.tr("Word by word", "lyrics setting")
             keywords: "karaoke synced"
-            description: I18n.tr("Highlights each word as it's sung, when the lyrics include word timing.", "lyrics setting description")
+            description: I18n.tr("Highlights each word as it's sung.", "lyrics setting description")
             checked: UiConfig.lyricsWordSync
             onToggled: value => UiConfig.setLyricsDisplay({
                     "wordSync": value
+                })
+        }
+
+        SettingsToggleRow {
+            text: I18n.tr("Blur other lines", "lyrics setting")
+            keywords: "focus current line"
+            checked: UiConfig.lyricsBlurLines
+            onToggled: value => UiConfig.setLyricsDisplay({
+                    "blurLines": value
                 })
         }
 
@@ -100,14 +126,14 @@ SettingsPage {
         id: list
         enabled: SettingsService.settings.lyrics
         width: parent.width
-        model: root.providers
+        model: root.shownProviders
         flickable: root
-        onReordered: indices => PlayerService.moveLyricsProviders(indices)
+        onReordered: indices => root.moveShown(indices)
 
         delegate: ReorderRow {
             id: entry
             required property var modelData
-            readonly property string name: modelData.id === "server" ? I18n.tr("Your server", "lyrics provider row for a server library's own lyrics") : modelData.name
+            readonly property string name: modelData.id === "server" ? I18n.tr("Server library", "lyrics provider row for a server library's own lyrics") : modelData.name
             // found by the settings search
             readonly property bool isSettingsEntry: true
             readonly property string title: name

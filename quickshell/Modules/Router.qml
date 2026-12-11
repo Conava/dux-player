@@ -28,6 +28,8 @@ Singleton {
     // the pane beside (or in place of) the full view's art: "" | "lyrics" | "queue"
     property string viewPane: ""
     property bool devicePickerOpen: false
+    // set by the window while the floating player covers the end of the page: pages pad their scrolling views by it
+    property real pageEndInset: 0
     // Bento's full view shows the devices in a sheet over its deck; focus goes back to playOnFrom when it closes
     property bool playOnOpen: false
     // set first, so the sheet exists before playOnOpen turns on and sees its opening as a change
@@ -52,11 +54,17 @@ Singleton {
     property bool speedPickerOpen: false
     // the shown page's own search field, which Ctrl+F focuses before the global search
     property Item pageSearch: null
+    // the search page while it shows, which the search fields hand Down and Enter to
+    property SearchPage searchResults: null
     // the shown page's scrolling view, through its PageScroll
     property PageScroll pageScroll: null
     // the offset the route being shown goes back to, -1 for a new visit; only set while the page changes, so a view
     // built later starts at the top
     property real restoreOffset: -1
+    // set while a route change sets the page and then its id, so the window builds the page for the final route only
+    property bool switching: false
+    // restoreOffset of the last route change, kept: a page built asynchronously reads it after the change
+    property real arrivalOffset: -1
     // set by the main window while its header shows the search field, so the search page drops its own
     property bool headerSearchField: false
     // the list picked in last (a track list, search results or the queue): Ctrl+A acts on its selection
@@ -110,6 +118,9 @@ Singleton {
     // the window asks before something is removed; callback() runs on confirm
     signal confirmRequested(string title, string text, string confirmText, var callback)
 
+    // the last route change was Back or Forward rather than a new visit
+    readonly property bool historyStep: _historyStep
+    property bool _historyStep: false
     readonly property bool canGoBack: history.length > 0
     readonly property bool canGoForward: forwardHistory.length > 0
     readonly property string route: page + "/" + itemId
@@ -128,7 +139,10 @@ Singleton {
             "genre": "genres",
             "library": "libraries"
         }[page] ?? "";
-        return navEntries.findIndex(e => e.kind === "page" && e.target === parent);
+        const parentIndex = navEntries.findIndex(e => e.kind === "page" && e.target === parent);
+        if (parentIndex >= 0 || ["album", "artist", "genre", "albums", "artists", "tracks", "genres"].indexOf(page) < 0)
+            return parentIndex;
+        return navEntries.findIndex(e => e.kind === "page" && e.target === "collection");
     }
 
     // the search page over everything, its field focused
@@ -165,13 +179,17 @@ Singleton {
         };
     }
 
-    function _show(target, id, offset) {
+    function _show(target, id, offset, step) {
+        _historyStep = step === true;
         restoreOffset = offset;
+        arrivalOffset = offset;
+        switching = true;
         // the page the switch builds reads the id at once and must not get the last page's
         if (target !== page)
             itemId = "";
         page = target;
         itemId = id;
+        switching = false;
         restoreOffset = -1;
         editing = false;
     }
@@ -215,6 +233,26 @@ Singleton {
         go(kind, item.id);
     }
 
+    // the page a play context (what the queue plays from) stands for; closes the full view like any page change
+    function openContext(context) {
+        switch (context?.type) {
+        case "album":
+        case "playlist":
+        case "artist":
+        case "genre":
+        case "library":
+        case "view":
+            go(context.type, context.id);
+            return;
+        case "tracks":
+        case "favorites":
+        case "history":
+        case "search":
+            go(context.type);
+            return;
+        }
+    }
+
     // closes the full view first, then steps back through the pages. Closing it leaves a step in the forward history
     // that opens it again over this page.
     function back() {
@@ -238,7 +276,7 @@ Singleton {
         const last = history[history.length - 1];
         history = history.slice(0, -1);
         forwardHistory = forwardHistory.concat([_here()]);
-        _show(last.page, last.itemId, last.offset);
+        _show(last.page, last.itemId, last.offset, true);
     }
 
     function forward() {
@@ -254,7 +292,7 @@ Singleton {
             return;
         }
         history = history.concat([_here()]);
-        _show(next.page, next.itemId, next.offset);
+        _show(next.page, next.itemId, next.offset, true);
         nowPlayingOpen = false;
     }
 

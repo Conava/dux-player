@@ -5,6 +5,7 @@ import qs.Common
 import qs.Services
 import qs.Modules
 import qs.DCommon.Widgets
+import qs.Widgets
 import qs.DCommon.FileBrowser
 import Quickshell
 
@@ -17,6 +18,11 @@ WindowDialog {
     // the reason Add is disabled shows only after the first edit or a submit attempt
     property bool touched: false
     property bool typingPath: false
+    // the daemon's answer to Add is pending; a closed dialog drops it
+    property bool adding: false
+    property int addTicket: 0
+    // why the daemon refused the library, shown until the next edit
+    property string refusal: ""
 
     readonly property bool remote: kind !== "local"
     // the kinds the daemon can add, in the order offered
@@ -26,8 +32,6 @@ WindowDialog {
     readonly property string blocker: {
         if (remote)
             return signIn.blocker;
-        if (nameField.text.trim() === "")
-            return I18n.tr("Enter a name.", "add local library dialog, why add is disabled");
         if (folders.length === 0)
             return I18n.tr("Add at least one folder.", "add local library dialog, why add is disabled");
         return "";
@@ -37,6 +41,7 @@ WindowDialog {
         nameField.text = "";
         folderField.text = "";
         folders = [];
+        refusal = "";
         typingPath = false;
         kind = "local";
         signIn.reset("", "");
@@ -50,6 +55,7 @@ WindowDialog {
         if (path === "" || folders.indexOf(path) >= 0)
             return;
         folders = folders.concat([path]);
+        refusal = "";
         touched = true;
         folderField.text = "";
     }
@@ -66,23 +72,41 @@ WindowDialog {
     }
 
     function commit() {
+        if (adding)
+            return;
+        adding = true;
+        refusal = "";
+        const ticket = ++addTicket;
+        // ids throw once this is destroyed; a captured object reads undefined, so the check below drops the reply
+        const self = root;
+        const done = reply => {
+            if (ticket !== self.addTicket || !self.adding)
+                return;
+            self.adding = false;
+            if (reply.error) {
+                self.refusal = Phrases.reason(reply.code, reply.error, reply.detail);
+                return;
+            }
+            self.opened = false;
+        };
         const name = nameField.text.trim();
         if (remote)
-            PlayerService.addServerLibrary(kind, name, signIn.url, signIn.user, signIn.password);
+            CatalogService.addServerLibrary(kind, name, signIn.url, signIn.user, signIn.password, done);
         else
-            PlayerService.addLocalLibrary(name, folders);
-        signIn.clear();
-        opened = false;
+            CatalogService.addLocalLibrary(name, folders, done);
     }
 
     maximumHeight: parent ? parent.height - Theme.spacingXL * 2 : Infinity
     title: I18n.tr("Add library", "libraries settings primary action")
-    acceptEnabled: valid && signIn.testState !== "testing" && !signIn.checking
+    acceptEnabled: valid && signIn.testState !== "testing" && !signIn.checking && !adding
     onAccepted: save()
     onRejected: opened = false
     onOpenedChanged: {
-        if (!opened)
-            signIn.clear();
+        if (opened)
+            return;
+        addTicket++;
+        adding = false;
+        signIn.clear();
     }
     onQuickStateChanged: {
         if (opened && signIn.quickMode && quickState === "done")
@@ -110,9 +134,12 @@ WindowDialog {
         visible: !(root.remote && signIn.atAddress)
         enabled: !signIn.quickBusy
         outlined: true
-        labelText: root.remote ? I18n.tr("Name (optional)", "library dialog field") : I18n.tr("Name", "a name: field label, sort key")
-        placeholderText: root.remote ? I18n.tr("Uses the server address", "library dialog name placeholder for a server") : ""
-        onTextChanged: root.touched = true
+        labelText: I18n.tr("Name (optional)", "library dialog field")
+        placeholderText: root.remote ? I18n.tr("Uses the server address", "library dialog name placeholder for a server") : I18n.tr("Uses the folder name", "library dialog name placeholder for a local library")
+        onTextChanged: {
+            root.touched = true;
+            root.refusal = "";
+        }
     }
 
     Column {
@@ -164,7 +191,10 @@ WindowDialog {
                         iconName: "close"
                         tooltipText: I18n.tr("Remove folder", "library dialog folder action")
                         Accessible.name: tooltipText
-                        onClicked: root.folders = root.folders.filter((_, i) => i !== folderRow.index)
+                        onClicked: {
+                            root.folders = root.folders.filter((_, i) => i !== folderRow.index);
+                            root.refusal = "";
+                        }
                     }
                 }
             }
@@ -204,6 +234,9 @@ WindowDialog {
             supportingText: I18n.tr("Press Enter to add the folder.", "library dialog folder field hint")
             leftIconName: "create_new_folder"
             onAccepted: root.addFolder(text)
+            // the dialog treats an unconsumed Return as Add
+            Keys.onReturnPressed: event => event.accepted = true
+            Keys.onEnterPressed: event => event.accepted = true
         }
 
         StyledText {
@@ -222,14 +255,17 @@ WindowDialog {
         spacing: root.contentSpacing
         kind: root.kind
         name: nameField.text.trim()
-        onEdited: root.touched = true
+        onEdited: {
+            root.touched = true;
+            root.refusal = "";
+        }
         onReady: root.commit()
     }
 
     StyledText {
         width: parent.width
-        visible: root.touched && root.blocker !== "" && !(root.remote && signIn.quickMode)
-        text: root.blocker
+        visible: text !== "" && !(root.remote && signIn.quickMode)
+        text: root.refusal !== "" ? root.refusal : root.touched ? root.blocker : ""
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -253,7 +289,7 @@ WindowDialog {
         },
         DButton {
             text: I18n.tr("Continue anyway", "add server dialog, goes on without a successful address check")
-            visible: root.remote && signIn.stage === "error"
+            visible: root.remote && signIn.stage === "error" && signIn.canSkipCheck
             backgroundColor: "transparent"
             textColor: Theme.primary
             onClicked: signIn.skipCheck()
@@ -262,8 +298,8 @@ WindowDialog {
             text: !(root.remote && signIn.atAddress) ? I18n.tr("Add", "dialog confirm button") : signIn.stage === "error" ? I18n.tr("Try again", "library action that checks an unavailable library again") : I18n.tr("Continue", "add server dialog, checks the address")
             reserveText: I18n.tr("Try again", "library action that checks an unavailable library again")
             visible: !(root.remote && signIn.quickMode)
-            enabled: root.valid && signIn.testState !== "testing" && !signIn.checking
-            busy: signIn.savePending || signIn.checking
+            enabled: root.valid && signIn.testState !== "testing" && !signIn.checking && !root.adding
+            busy: signIn.savePending || signIn.checking || root.adding
             onClicked: root.save()
         }
     ]

@@ -40,10 +40,10 @@ rpc devices.list '{}' 2>&1 | grep -o '"equalizer":"[a-zA-Z]*"' >>"$facts"
 note "several outputs: must be refused"
 rpc devices.select '{"outputs":["headless_a","headless_b"]}' >>"$facts" 2>&1
 ui settings devices
-sleep 2
+settle 2
 shot 02-devices
 ui settings playback
-sleep 2
+settle 2
 
 note "next track whose file is gone: skipped with a snackbar"
 rm "$W/music/Test Artist/Test Album/3.flac"
@@ -96,7 +96,7 @@ state
 
 note "next button with no sound server"
 click 1403 1371
-sleep 1
+settle 1
 shot 09-next-failed
 state
 

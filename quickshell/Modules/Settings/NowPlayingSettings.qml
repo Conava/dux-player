@@ -23,8 +23,12 @@ Item {
     readonly property var starts: ["bar", "side", "full"]
     // the Lyrics option is left out while lyrics are off
     readonly property var openPanes: UiConfig.lyricsOn ? ["last", "lyrics", "queue", "cover"] : ["last", "queue", "cover"]
-    readonly property var playerLooks: ["card", "attached"]
+    readonly property var playerLooks: ["card", "attached", "floating"]
     readonly property var paneLooks: ["player", "card", "attached"]
+    readonly property bool floatingBar: UiConfig.nowPlaying.playerLook === "floating"
+    // the side panel reads the bar's layout while it follows it, so the bar's card stays editable
+    readonly property bool barUnused: floatingBar && !UiConfig.surface("side").panesFollowBar
+    readonly property string floatingNote: I18n.tr("Not used by the floating player.", "why the bottom bar settings are off")
     readonly property bool twoColumns: overview.width >= SettingsMetrics.overviewTwoColumnWidth
 
     function surfaceLabel(id) {
@@ -93,8 +97,12 @@ Item {
             "barStyle": "bento",
             "sideStyle": "bento",
             "playerLook": "card",
-            "paneLook": "player"
+            "paneLook": "player",
+            "paneTabs": true,
+            "queueHeader": true,
+            "background": "plain"
         });
+        SettingsData.fullViewTopBar = false;
     }
 
     SettingsPage {
@@ -117,8 +125,9 @@ Item {
 
             SettingsButtonGroupRow {
                 text: I18n.tr("Player look", "now playing setting")
-                keywords: "bar bottom side panel lyrics queue pane flat background"
-                model: [I18n.tr("Card", "player look option"), I18n.tr("Attached", "player look option")]
+                keywords: "bar bottom side panel lyrics queue pane flat background floating pill mini ring"
+                description: I18n.tr("Floating applies to the bottom bar.", "player look description")
+                model: [I18n.tr("Card", "player look option"), I18n.tr("Attached", "player look option"), I18n.tr("Floating", "player look option")]
                 currentIndex: root.playerLooks.indexOf(UiConfig.nowPlaying.playerLook)
                 onSelectionChanged: (index, selected) => {
                     if (selected)
@@ -141,8 +150,23 @@ Item {
                 }
             }
 
+            SettingsToggleRow {
+                text: I18n.tr("Queue header", "now playing setting")
+                description: I18n.tr("Playing from and Continue playing.", "now playing setting description")
+                keywords: "playing from continue similar clear up next"
+                checked: UiConfig.queueHeaderOn
+                onToggled: value => UiConfig.setNowPlaying({
+                        "queueHeader": value
+                    })
+            }
+        }
+
+        SettingsCard {
+            title: I18n.tr("Full view", "now playing settings section: the full view's options")
+
             SettingsButtonGroupRow {
-                text: I18n.tr("Full view opens with", "now playing setting")
+                text: I18n.tr("Opens with", "now playing setting")
+                keywords: "full view pane lyrics queue"
                 model: root.openPanes.map(p => ({
                             "last": I18n.tr("Last used", "full view opens with: the pane used last"),
                             "lyrics": I18n.tr("Lyrics", "song lyrics: page, toggle, settings tab"),
@@ -160,8 +184,36 @@ Item {
             }
 
             SettingsToggleRow {
-                text: I18n.tr("Top bar in full view", "now playing setting")
-                keywords: "header title bar window buttons drag handle"
+                text: I18n.tr("Lyrics and queue tabs", "now playing setting")
+                keywords: "full view tabs switch pane card"
+                // the tabs only show with lyrics on
+                enabled: UiConfig.lyricsOn
+                description: enabled ? "" : I18n.tr("Turn on lyrics first.", "why the lyrics and queue tabs setting is off")
+                checked: UiConfig.paneTabsOn
+                onToggled: value => UiConfig.setNowPlaying({
+                        "paneTabs": value
+                    })
+            }
+
+            SettingsButtonGroupRow {
+                text: I18n.tr("Background", "now playing setting")
+                keywords: "full view blur cover backdrop"
+                model: [I18n.tr("Plain", "full view background option"), I18n.tr("Blurred cover", "full view background option")]
+                currentIndex: UiConfig.fullBackgroundBlur ? 1 : 0
+                onSelectionChanged: (index, selected) => {
+                    if (selected)
+                        UiConfig.setNowPlaying({
+                            "background": index === 1 ? "blur" : "plain"
+                        });
+                }
+            }
+
+            SettingsToggleRow {
+                text: I18n.tr("Top bar", "now playing setting")
+                keywords: "full view header title bar window buttons drag handle"
+                // without title bars the window has no header to bring back
+                enabled: StyleSource.windowTitleBars
+                description: enabled ? "" : I18n.tr("Turn on title bars first.", "why the full view top bar setting is off")
                 checked: SettingsData.fullViewTopBar
                 onToggled: value => SettingsData.fullViewTopBar = value
             }
@@ -176,6 +228,8 @@ Item {
             SettingsButtonGroupRow {
                 text: I18n.tr("Bottom bar", "now playing placement option")
                 keywords: "bento material style"
+                enabled: !root.floatingBar
+                description: root.floatingBar ? root.floatingNote : ""
                 model: root.styleNames
                 currentIndex: UiConfig.playerStyles.indexOf(UiConfig.nowPlaying.barStyle)
                 onSelectionChanged: (index, selected) => {
@@ -228,6 +282,8 @@ Item {
                     title: root.surfaceLabel(modelData)
                     badge: root.badgeOf(modelData)
                     summary: root.summaryOf(modelData)
+                    enabled: modelData !== "bar" || !root.barUnused
+                    note: modelData === "bar" && root.floatingBar ? root.floatingNote : ""
                     warning: UiConfig.problems(modelData)[0] ?? ""
                     preview: root.previewOf(modelData)
                     previewSize: root.previewSizeOf(modelData)
@@ -240,7 +296,7 @@ Item {
             SettingsRow {
                 title: I18n.tr("Reset all now playing", "now playing settings action")
                 keywords: "defaults"
-                subtitle: I18n.tr("Resets start view, style and surfaces.", "now playing reset description")
+                subtitle: I18n.tr("Resets the bar, side panel and both full views.", "reset now playing confirmation")
                 iconName: "restart_alt"
                 clickable: true
                 onClicked: resetDialog.ask()

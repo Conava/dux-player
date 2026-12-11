@@ -13,8 +13,8 @@ fact() { # fact NAME ACTUAL WANTED
 jsonq() { python3 -I -c 'import json,sys
 d = json.load(sys.stdin).get("result")
 print(eval(sys.argv[1]))' "$1"; }
-# until COMMAND...: the command's output is 1 within 30 s
-settle() {
+# until_one COMMAND...: the command's output is 1 within 30 s
+until_one() {
     for _ in $(seq 1 60); do
         [ "$("$@")" = 1 ] && return 0
         sleep 0.5
@@ -30,63 +30,63 @@ fi
 local=$(rpc libraries.list '{}' | jsonq '[l["id"] for l in d if l["kind"] == "local"][0]')
 
 ui settings "libraries/$local"
-sleep 2
+settle 2
 shot library-local
 # shown and press count the settings search's unseen copy of the page too: only presence is checked
 fact "local page shows its folders" "$(ask shown "Add folder")" 1
 # a dialog of a sub-page on the settings window's first page
 fact "Name row found on the first page" "$(ask press Name 0)" 1
-sleep 1
+settle 1
 shot library-local-name-dialog
 fact "Name dialog drawn" "$(dimmed library-local library-local-name-dialog)" 1
 ask press Cancel 0 >/dev/null
-sleep 1
+settle 1
 
 # a second server, so Downloads starts with every card closed
-rpc libraries.add "{\"kind\":\"subsonic\",\"name\":\"Server Two\",\"url\":\"http://127.0.0.1:$(cat "$W/server/port")\",\"username\":\"headless\",\"password\":\"headless\",\"auth\":\"token\"}" >/dev/null
+rpc libraries.add "{\"kind\":\"subsonic\",\"name\":\"Server Two\",\"url\":\"http://127.0.0.1:$(cat "$W/server/port")\",\"username\":\"second\",\"password\":\"headless\",\"auth\":\"token\"}" >/dev/null
 sleep 2
 
 ui settings libraries
-sleep 2
+settle 2
 fact "list row opens the page" "$(ask press Server 0)" 1
-sleep 2
+settle 2
 shot library-server
 
 fact "Name row found" "$(ask press Name 0)" 1
-sleep 1
+settle 1
 shot library-name-dialog
 wtype Renamed
-sleep 0.5
+settle 0.5 150
 wtype -k Return
 named() { [ "$(rpc libraries.list '{}' | jsonq "[l['name'] for l in d if l['id'] == '$lib'][0]")" = Renamed ] && echo 1; }
-settle named
+until_one named
 fact "renamed through the Name dialog" "$(rpc libraries.list '{}' | jsonq "[l['name'] for l in d if l['id'] == '$lib'][0]")" Renamed
 
 off() { rpc scrobble.status '{}' | jsonq "int('$lib' in (d.get('noServerLibraries') or []))"; }
 fact "plays reported to the server" "$(off)" 0
 sleep 1
 fact "scrobble switch found" "$([ "$(ask press "Report plays to Renamed" 0)" -ge 1 ] && echo 1)" 1
-settle off
+until_one off
 fact "plays no longer reported to the server" "$(off)" 1
 shot library-scrobble-off
 
 fact "Server row found" "$(ask press Server 0)" 1
-sleep 1
+settle 1
 shot library-server-dialog
 fact "Server dialog has Test connection" "$(ask shown "Test connection")" 1
 ask press Cancel 0 >/dev/null
-sleep 1
+settle 1
 
 # the sidebar tab comes first
 fact "Downloads row found" "$([ "$(ask press Downloads 1)" -ge 2 ] && echo 1)" 1
-sleep 3
+settle 3
 shot downloads-from-library
 fact "its card is open" "$(ask shown "Downloaded tracks")" 1
 
 # leaving a sub-page: real keys and pointer, so the settings window needs the pointer in it for the keyboard
 sub() { ask settingsSub | tr -d '\n'; }
 ui settings libraries
-sleep 2
+settle 2
 at=$(hyprctl -j clients | python3 -I -c 'import json,sys
 c = [c for c in json.load(sys.stdin) if c["title"] == "Dux Player Settings"][0]
 print(c["at"][0], c["at"][1])')
@@ -97,43 +97,93 @@ settingsclick() {
 }
 fact "no Back on a page's main view" "$(ask shown Back)" 0
 settingsclick Renamed 0
-sleep 1.5
+settle 1.5
 shot library-header-back
 fact "a row opens its page" "$(sub)" Renamed
 fact "header shows Back" "$(ask shown Back)" 1
 wtype -k BackSpace
-sleep 1
+settle 1
 fact "Backspace goes back" "$(sub)" ""
 fact "the row gets the focus back" "$(ask settingsFocus | tr -d '\n')" Renamed
 shot library-back-done
 settingsclick Renamed 0
-sleep 1.5
+settle 1.5
 wtype -M alt -k Left -m alt
-sleep 1
+settle 1
 fact "Alt+Left goes back" "$(sub)" ""
 settingsclick Renamed 0
-sleep 1.5
+settle 1.5
 pointer b
 sleep 1
 fact "mouse back button goes back" "$(sub)" ""
 ask press Renamed 0 >/dev/null
-sleep 1.5
+settle 1.5
 fact "header Back found" "$(ask press Back 0)" 1
-sleep 1
+settle 1
 fact "header Back goes back" "$(sub)" ""
 # a text field keeps its Backspace; leaving the page from it gives the focus to the row that opened the page
 settingsclick Test 0
-sleep 1.5
+settle 1.5
 fact "Enter a path found" "$(ask press "Enter a path" 0)" 1
-sleep 0.5
+settle 0.5 150
 wtype x
 wtype -k BackSpace
 wtype -k BackSpace
-sleep 1
+settle 1
 fact "Backspace in a field stays" "$(sub)" Test
 wtype -M alt -k Left -m alt
-sleep 1
+settle 1
 fact "Alt+Left from a field goes back" "$(sub)" ""
 fact "the opening row gets the focus back" "$(ask settingsFocus | tr -d '\n')" Test
+
+# the Add library dialog keeps itself open on a refusal and names what it refused
+ui settings libraries
+settle 2
+fact "Add library found" "$([ "$(ask press "Add library" 0)" -ge 1 ] && echo 1)" 1
+settle 1
+fact "Enter a path found in the dialog" "$(ask press "Enter a path" 0)" 1
+settle 0.5 150
+testfolder="$W/music"
+wtype "$W/nope"
+wtype -k Return
+settle 0.7 150
+fact "Enter in the path field keeps the dialog open" "$(ask shown "Add folder")" 1
+fact "the typed folder is listed" "$(ask shown "$W/nope")" 1
+wtype "$testfolder"
+wtype -k Return
+settle 0.7 150
+fact "a second Enter adds a second folder" "$(ask shown "$testfolder")" 1
+shot library-add-folders
+refusal() { [ "$(ask shown "$1")" -ge 1 ] && echo 1; }
+ask press Add -1 >/dev/null
+until_one refusal "Folder not found: $W/nope"
+fact "a missing folder is named" "$(refusal "Folder not found: $W/nope")" 1
+fact "the dialog stays open after a refusal" "$(ask shown "Add folder")" 1
+shot library-add-refused
+ask press "Remove folder" 0 >/dev/null
+settle 0.7 150
+fact "an edit clears the refusal" "$(ask shown "Folder not found: $W/nope")" 0
+ask press Add -1 >/dev/null
+until_one refusal "Already in Test"
+fact "a folder of another library is named" "$(refusal "Already in Test")" 1
+shot library-add-in-library
+ask press Cancel 0 >/dev/null
+settle 1
+
+# an empty name takes the folder's name
+mkdir -p "$W/other/Fresh Folder"
+ask press "Add library" 0 >/dev/null
+settle 1
+ask press "Enter a path" 0 >/dev/null
+settle 0.5 150
+wtype "$W/other/Fresh Folder"
+wtype -k Return
+settle 0.7 150
+ask press Add -1 >/dev/null
+named_after() { [ "$(rpc libraries.list '{}' | jsonq "int('Fresh Folder' in [l['name'] for l in d])")" = 1 ] && echo 1; }
+until_one named_after
+fact "an empty name uses the folder name" "$(named_after)" 1
+settle 1
+fact "the dialog closes on success" "$(ask shown "Add folder")" 0
 
 [ "$failed" = 0 ]

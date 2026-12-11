@@ -1,4 +1,5 @@
 .pragma library
+.import "Catalog.js" as Catalog
 
 // Filter rules of a browse list: the fields and conditions of each type, and the test they compile to. No QML
 // here, so tests/rules.test.js runs them under node. Stored form: {match: "all"|"any", list: [{field, op, value}]}.
@@ -209,16 +210,23 @@ function textTest(key, op, value) {
     return i => (i[key] ?? "") !== "";
 }
 
-// a library holds few distinct values, so each is judged once
-function pickTest(key, op, value) {
-    const wanted = op === "contains" ? null : new Set(value.map(v => v.toLowerCase()));
-    const needle = op === "contains" ? value.trim().toLowerCase() : "";
+// a library holds few distinct values, so each is judged once. A genre field holds genres joined with ";" and
+// matches by each genre's folded key, so a pick stored as "Rock" still matches "rock; pop".
+function pickTest(key, field, op, value) {
+    const genre = field === "genre";
+    const lower = genre ? Catalog.fold : v => String(v).toLowerCase();
+    const wanted = op === "contains" ? null : new Set(value.map(lower));
+    const needle = op === "contains" ? lower(value.trim()) : "";
     const judged = new Map();
     const hit = s => {
         let known = judged.get(s);
         if (known === undefined) {
-            const lower = String(s).toLowerCase();
-            known = wanted ? wanted.has(lower) : lower.indexOf(needle) >= 0;
+            if (!wanted)
+                known = lower(s).indexOf(needle) >= 0;
+            else if (genre)
+                known = Catalog.genreKeys(s).some(k => wanted.has(k));
+            else
+                known = wanted.has(lower(s));
             judged.set(s, known);
         }
         return known;
@@ -290,7 +298,7 @@ function ruleTest(type, rule, now) {
     case "text":
         return textTest(key, rule.op, rule.value);
     case "pick":
-        return pickTest(key, rule.op, rule.value);
+        return pickTest(key, rule.field, rule.op, rule.value);
     case "number":
         return numberTest(key, rule.field, rule.op, rule.value);
     case "date":

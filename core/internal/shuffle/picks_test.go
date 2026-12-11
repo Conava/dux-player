@@ -41,6 +41,28 @@ func TestSkipRules(t *testing.T) {
 	}
 }
 
+func TestSkipGenresMatchAnyOfATracksGenresFolded(t *testing.T) {
+	tests := []struct {
+		skip  string
+		genre string
+		want  bool
+	}{
+		{"rock", "Rock; Pop", true},
+		{"POP", "Rock; Pop", true},
+		{"Rock", "Rockabilly", false},
+		{"Rock", "Rockabilly; Pop", false},
+		{"chanson", "Chanson Française", false},
+		{"chanson francaise", "Chanson Française", true},
+		{"Électro", "electro", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.skip+" in "+tt.genre, func(t *testing.T) {
+			rules := SkipRules{Genres: []string{tt.skip}}
+			assert.Equal(t, tt.want, rules.Skips(source.Track{Genre: tt.genre, Duration: 60}))
+		})
+	}
+}
+
 func TestSkipFeedFillsTheBatchAndEnds(t *testing.T) {
 	feed := listFeed{{ID: "a", Rating: 1}, {ID: "b", Rating: 1}, {ID: "c"}, {ID: "d", Rating: 1}, {ID: "e"}}
 	f := Picks{Skip: SkipRules{MinRating: 3}}.Apply(&feed, nil)

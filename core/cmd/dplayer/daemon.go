@@ -420,7 +420,7 @@ func (c catalog) TracksByGenre(ctx context.Context, lib, genre string, limit int
 		return nil, nil
 	}
 	ts, err := r.RandomTracks(ctx, liveRandom)
-	ts = slices.DeleteFunc(ts, func(t source.Track) bool { return !strings.EqualFold(t.Genre, genre) })
+	ts = slices.DeleteFunc(ts, func(t source.Track) bool { return !source.HasGenre(t.Genre, genre) })
 	return source.Window(ts, 0, limit), err
 }
 

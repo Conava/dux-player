@@ -2,15 +2,26 @@
 
 // Best match first: the title (exact, prefix, word start, anywhere); then entries holding every word of the query
 // in their title, keywords, section and page; then in their description and option labels too; then the same
-// with word endings and small typos forgiven. Ties put hidden entries last, then keep the index order.
+// with word endings and small typos forgiven. A row that matches only through its section ranks between the
+// last two, and is dropped when the section's own entry matches. Ties put hidden entries last, then keep the index order.
 function search(entries, query) {
     const q = normalize(query);
     if (q === "")
         return [];
     const words = q.split(" ");
     const scored = [];
+    const sections = {};
     for (let i = 0; i < entries.length; i++) {
-        const score = scoreOf(entries[i], q, words);
+        if (!entries[i].isPage && scoreOf(entries[i], q, words) > 0)
+            sections[entries[i].page + "\n" + normalize(entries[i].title)] = true;
+    }
+    for (let i = 0; i < entries.length; i++) {
+        let score = scoreOf(entries[i], q, words);
+        if (score === 3 && bySectionOnly(entries[i], words)) {
+            if (sections[entries[i].page + "\n" + normalize(entries[i].section)])
+                continue;
+            score = 1.5;
+        }
         if (score > 0)
             scored.push({
                 "entry": entries[i],
@@ -75,6 +86,11 @@ function titleScore(title, q) {
     if ((" " + title).includes(" " + q))
         return 5;
     return title.includes(q) ? 4 : 0;
+}
+
+function bySectionOnly(entry, words) {
+    const own = [entry.title, entry.keywords, entry.pageLabel, entry.text].map(normalize).join(" ");
+    return !words.some(w => own.includes(w));
 }
 
 function scoreOf(entry, q, words) {

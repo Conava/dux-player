@@ -24,12 +24,26 @@ DFloatingWindow {
 
     readonly property bool compact: width < PlayerMetrics.compactBreakpoint
     // "rail" | "railLabels" | "bar"; automatic follows M3: a rail on wide windows, a bar on narrow ones
-    readonly property string navMode: SettingsData.navStyle === "auto" ? (compact ? "bar" : "rail") : SettingsData.navStyle
+    readonly property string navMode: SettingsData.navStyle !== "auto" ? SettingsData.navStyle : compact ? "bar" : SettingsData.autoRailLabels ? "railLabels" : "rail"
     readonly property bool railNav: navMode !== "bar"
-    // the header search as a full field; a narrow window keeps the button
+    readonly property bool railLabels: navMode === "railLabels"
+    readonly property real railWidth: Theme.navigationRailWidth * (railLabels ? 2 : 1)
+    // the labels as chosen, apart from the window's width: a resize that brings the rail back doesn't animate it
+    readonly property bool labelsChosen: SettingsData.navStyle === "auto" ? SettingsData.autoRailLabels : SettingsData.navStyle === "railLabels"
+    // 0 rail, 1 rail with labels
+    property real railMix: labelsChosen ? 1 : 0
     // Search and Settings are navigation entries while the title bars are off, and the header is gone
     readonly property bool titleBarsOff: !StyleSource.windowTitleBars
-    readonly property bool headerField: SettingsData.headerSearch === "field" && !compact && !titleBarsOff
+    // the header search as a full field, in place of the title on a narrow window
+    readonly property bool headerField: SettingsData.headerSearch === "field" && !titleBarsOff
+    // a rail then shows Search as its FAB and Settings at its bottom; the bar keeps both as entries
+    readonly property bool railChrome: titleBarsOff && railNav
+    // a Search entry the user turned on stays beside the FAB
+    readonly property bool searchPinned: UiConfig.navigation.some(e => e.kind === "page" && e.target === "search" && !e.hidden)
+    readonly property var railEntries: railChrome ? Router.navEntries.filter(e => e.kind !== "settings" && (searchPinned || e.kind !== "page" || e.target !== "search")) : Router.navEntries
+    readonly property int railIndex: railEntries.indexOf(Router.navEntries[Router.navIndex])
+    readonly property var railModel: railChrome ? entriesModel(railEntries) : navModel
+    readonly property var settingsModel: entriesModel(Router.navEntries.filter(e => e.kind === "settings"))
     // the full view has no top bar unless asked for; a handle moves the window instead
     readonly property bool headerHidden: !SettingsData.fullViewTopBar
     // KWin draws its own title bar when ours are off, so it has nothing to be moved by
@@ -37,15 +51,41 @@ DFloatingWindow {
     // what the header's place at the top holds: the header, the handle's strip, or just the inset
     readonly property real topHeight: !titleBarsOff ? header.height : handleShown ? Theme.windowInset * 2 + Theme.bottomSheetHandleHeight : Theme.windowInset
     readonly property bool sidePanel: Router.dockMode === "side" && !compact
-    readonly property var navModel: Router.navEntries.map(e => ({
-                "text": UiConfig.entryLabel(e),
-                "icon": UiConfig.entryIcon(e)
-            }))
+    // the bottom bar is the floating pill over the content pane, which then reaches the window's bottom
+    readonly property bool floatingBar: UiConfig.floatingLook
+    readonly property var navModel: entriesModel(Router.navEntries)
+
+    function entriesModel(entries) {
+        return entries.map(e => ({
+                    "text": UiConfig.entryLabel(e),
+                    "icon": UiConfig.entryIcon(e)
+                }));
+    }
+
+    // Automatic keeps its bar on narrow windows, so there the button only remembers the wide rail's labels
+    function toggleRailLabels() {
+        if (SettingsData.navStyle === "auto")
+            SettingsData.autoRailLabels = !SettingsData.autoRailLabels;
+        else
+            SettingsData.navStyle = railLabels ? "rail" : "railLabels";
+    }
+
+    Behavior on railMix {
+        enabled: Theme.animationsEnabled && window.railNav
+        PanelMotion {}
+    }
 
     Binding {
         target: Router
         property: "headerSearchField"
         value: window.headerField
+    }
+
+    // the page ends scroll clear of the pill, following its slide
+    Binding {
+        target: Router
+        property: "pageEndInset"
+        value: window.floatingBar ? (PlayerMetrics.floatingHeight + PlayerMetrics.floatingMargin) * bottomBar.barReveal : 0
     }
 
     title: I18n.tr("Dux Player", "app name")
@@ -189,6 +229,42 @@ DFloatingWindow {
             }
         }
 
+        // over the header rather than in its row, so the width it takes from the header's buttons can't loop through
+        // itself: beside the title on a wide window, in the title's place on a narrow one
+        ScopedSearch {
+            id: headerSearch
+            readonly property real start: window.compact ? header.edgeInset : header.width - header.buttonsReserve + header.titleGap
+            visible: window.headerField
+            opacity: header.opacity
+            enabled: header.enabled
+            pageField: false
+            z: Theme.zHeader
+            x: I18n.isRtl ? header.width - start - width : start
+            y: (header.height - height) / 2
+            width: window.compact ? Math.max(0, header.width - header.buttonsReserve - header.edgeInset) : PlayerMetrics.headerSearchWidth
+            height: Theme.buttonHeightXS
+            placeholderText: I18n.tr("Search albums, artists and tracks", "search field placeholder")
+            Accessible.name: I18n.tr("Search", "header button")
+            onTextChanged: {
+                if (!inputFocused)
+                    return;
+                PlayerService.search(text);
+                if (text === "" || Router.page === "search")
+                    return;
+                Router.go("search");
+                // the search page focuses its own field when it loads
+                forceActiveFocus();
+            }
+
+            // a Binding, not a plain one: Escape's clear assigns the text
+            readonly property Binding _query: Binding {
+                target: headerSearch
+                property: "text"
+                value: PlayerService.searchQuery
+                when: !headerSearch.inputFocused
+            }
+        }
+
         Column {
             anchors.fill: parent
             spacing: 0
@@ -202,38 +278,16 @@ DFloatingWindow {
                 opacity: window.headerHidden ? Math.max(0, 1 - body.fullFade / PlayerMetrics.morphPagesFade) : 1
                 enabled: opacity > 0
                 controls: windowControls
-                title: I18n.tr("Dux Player", "app name")
+                title: window.headerField && window.compact ? "" : I18n.tr("Dux Player", "app name")
                 // a centered title would collide with the field
                 titleAlignment: window.headerField ? Text.AlignLeft : Text.AlignHCenter
                 onCloseRequested: window.closeRequested()
 
-                ScopedSearch {
-                    id: headerSearch
-                    visible: window.headerField
-                    pageField: false
-                    anchors.verticalCenter: parent.verticalCenter
+                // the field's place in the row while it sits beside the title
+                Item {
                     width: PlayerMetrics.headerSearchWidth
                     height: Theme.buttonHeightXS
-                    placeholderText: I18n.tr("Search albums, artists and tracks", "search field placeholder")
-                    Accessible.name: I18n.tr("Search", "header button")
-                    onTextChanged: {
-                        if (!inputFocused)
-                            return;
-                        PlayerService.search(text);
-                        if (text === "" || Router.page === "search")
-                            return;
-                        Router.go("search");
-                        // the search page focuses its own field when it loads
-                        forceActiveFocus();
-                    }
-
-                    // a Binding, not a plain one: Escape's clear assigns the text
-                    readonly property Binding _query: Binding {
-                        target: headerSearch
-                        property: "text"
-                        value: PlayerService.searchQuery
-                        when: !headerSearch.inputFocused
-                    }
+                    visible: window.headerField && !window.compact
                 }
 
                 // the app's own actions as one connected group, apart from the window buttons
@@ -241,7 +295,7 @@ DFloatingWindow {
                     anchors.verticalCenter: parent.verticalCenter
 
                     DActionGroup.Button {
-                        visible: SettingsData.headerSearch === "button" || (SettingsData.headerSearch === "field" && window.compact)
+                        visible: SettingsData.headerSearch === "button"
                         buttonSize: Theme.buttonHeightXS
                         iconSize: Theme.iconSizeSmall
                         iconName: "search"
@@ -359,30 +413,115 @@ DFloatingWindow {
                     // back the moment the flag drops: Router.searchEverything focuses a page field in the same turn
                     visible: body.fullReveal < 1 || !body.fullWanted
 
-                    DExpandedRail {
-                        id: labelRail
-                        visible: window.navMode === "railLabels"
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: bottomBar.top
-                        width: window.navMode === "railLabels" ? implicitWidth : 0
-                        model: window.navModel
-                        currentIndex: Router.navIndex
-                        onActivated: index => Router.openEntry(Router.navEntries[index])
+                    // the menu button and, with title bars off, the Search FAB; centred in the rail, at the labels' start beside them
+                    Column {
+                        id: railTop
+                        readonly property real labelStart: Theme.spacingM + Theme.spacingL
+                        visible: window.railNav
+                        x: I18n.isRtl ? parent.width - width : 0
+                        width: labelRail.implicitWidth
+                        height: window.railNav ? implicitHeight + Theme.spacingM : 0
+                        spacing: Theme.spacingS
+
+                        DIconButton {
+                            id: railMenu
+                            objectName: "railMenu"
+                            readonly property real start: labelRail.mix((railTop.width - width) / 2, railTop.labelStart - (width - iconSize) / 2)
+                            x: I18n.isRtl ? railTop.width - start - width : start
+                            iconName: window.railLabels ? "menu_open" : "menu"
+                            rotation: I18n.isRtl ? 180 : 0
+                            tooltipText: window.railLabels ? I18n.tr("Hide labels", "rail menu button") : I18n.tr("Show labels", "rail menu button")
+                            Accessible.role: Accessible.Button
+                            Accessible.name: I18n.tr("Show labels", "rail menu button")
+                            Accessible.checkable: true
+                            Accessible.checked: window.railLabels
+                            onClicked: window.toggleRailLabels()
+                        }
+
+                        // Both states stay laid out and cross-fade with the label switch: a FAB takes its width from its
+                        // text, so one FAB changing text would jump
+                        Item {
+                            id: searchSlot
+                            width: railTop.width
+                            height: searchIcon.height
+                            visible: window.railChrome
+
+                            DFab {
+                                id: searchIcon
+                                objectName: "railSearch"
+                                readonly property real start: (railTop.width - width) / 2
+                                visible: opacity > 0
+                                enabled: window.railMix < 0.5
+                                opacity: 1 - window.railMix
+                                x: I18n.isRtl ? railTop.width - start - width : start
+                                iconName: "search"
+                                tooltipText: I18n.tr("Search", "header button")
+                                tooltipSide: I18n.isRtl ? "left" : "right"
+                                onClicked: Router.searchEverything()
+                            }
+
+                            DFab {
+                                id: searchLabelled
+                                objectName: "railSearchLabelled"
+                                readonly property real start: Theme.spacingM
+                                visible: opacity > 0
+                                enabled: window.railMix >= 0.5
+                                opacity: window.railMix
+                                x: I18n.isRtl ? railTop.width - start - width : start
+                                iconName: "search"
+                                text: I18n.tr("Search", "header button")
+                                onClicked: Router.searchEverything()
+                            }
+                        }
                     }
 
-                    DNavigationBar {
-                        id: rail
-                        visible: window.navMode === "rail"
-                        orientation: Qt.Vertical
-                        evenlySpaced: false
-                        // DNavigationBar turns mirroring off on itself, so a left anchor would stay left in RTL
-                        x: I18n.isRtl ? parent.width - width : 0
-                        anchors.top: parent.top
-                        anchors.bottom: bottomBar.top
-                        model: window.navModel
-                        currentIndex: Router.navIndex
-                        onActivated: index => Router.openEntry(Router.navEntries[index])
+                    DExpandedRail {
+                        id: labelRail
+                        objectName: "railDestinations"
+                        visible: window.railNav
+                        anchors.left: parent.left
+                        anchors.top: railTop.bottom
+                        anchors.bottom: labelSettings.visible ? labelSettings.top : railSettings.visible ? railSettings.top : window.floatingBar ? parent.bottom : bottomBar.top
+                        width: implicitWidth
+                        expansion: window.railMix
+                        model: window.railModel
+                        currentIndex: window.railIndex
+                        onActivated: index => Router.openEntry(window.railEntries[index])
+                    }
+
+                    // Settings apart from the pages; it opens its own window, so it never shows as selected. The two
+                    // cross-fade with the label switch.
+                    DExpandedRail {
+                        id: labelSettings
+                        objectName: "railSettings"
+                        visible: window.railChrome
+                        enabled: window.railMix >= 0.5
+                        opacity: window.railMix
+                        anchors.left: parent.left
+                        anchors.bottom: window.floatingBar ? parent.bottom : bottomBar.top
+                        anchors.bottomMargin: Theme.windowInset
+                        width: implicitWidth
+                        height: Theme.navigationHeight + ringRoom * 2
+                        expansion: window.railMix
+                        model: window.settingsModel
+                        onActivated: Router.openSettings("")
+                    }
+
+                    // a one-entry rail can't be activated from the keyboard while nothing is selected
+                    DIconButton {
+                        id: railSettings
+                        objectName: "railSettings"
+                        readonly property real start: (Theme.navigationRailWidth - width) / 2
+                        visible: window.railChrome
+                        enabled: window.railMix < 0.5
+                        opacity: 1 - window.railMix
+                        x: I18n.isRtl ? parent.width - start - width : start
+                        anchors.bottom: window.floatingBar ? parent.bottom : bottomBar.top
+                        anchors.bottomMargin: Theme.windowInset
+                        iconName: "settings"
+                        tooltipText: I18n.tr("Settings", "the settings window")
+                        tooltipSide: I18n.isRtl ? "left" : "right"
+                        onClicked: Router.openSettings("")
                     }
 
                     DNavigationBar {
@@ -401,117 +540,240 @@ DFloatingWindow {
 
                     Item {
                         id: main
-                        anchors.left: window.navMode === "railLabels" ? labelRail.right : window.navMode === "rail" ? rail.right : parent.left
+                        // the width once the rail has its final width: the page takes it at once and slides with the rail
+                        readonly property real finalWidth: pages.width - (window.railNav ? window.railWidth : Theme.windowInset) - Theme.windowInset
+                        anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: topBar.bottom
-                        anchors.bottom: bottomBar.top
-                        anchors.leftMargin: window.railNav ? 0 : Theme.windowInset
+                        anchors.bottom: window.floatingBar ? parent.bottom : bottomBar.top
+                        anchors.leftMargin: window.railNav ? labelRail.width : Theme.windowInset
                         anchors.rightMargin: Theme.windowInset
                         anchors.bottomMargin: Theme.windowInset
 
                         Rectangle {
                             id: contentPane
                             anchors.left: parent.left
-                            anchors.right: sideHost.overlay ? parent.right : sideHost.left
+                            anchors.right: parent.right
                             // grows with the side panel, so the gap doesn't jump as it slides in
-                            anchors.rightMargin: sideHost.overlay ? 0 : Theme.windowInset * sideHost.reveal
+                            anchors.rightMargin: (sideHost.width + Theme.windowInset * sideHost.reveal) * (1 - sideHost.overlayMix)
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
                             radius: PlayerMetrics.paneRadius
                             color: SettingsMetrics.paneColor
                             clip: true
+                            objectName: "pagePane"
 
-                            // the page loaders stay synchronous: a DTextField in an incubating page runs its change handlers before its motions exist
-                            readonly property bool homeWanted: Router.page === "home"
-                            // Home is built once and kept, hidden, so going back to it is instant
-                            property bool homeBuilt: false
-                            // Home shows until the page that replaces it is built, then fades out
-                            property bool homeShown: false
-                            // the loader whose page is entering, and the route it entered for
-                            property Item entering: null
+                            // Home and the browse pages (albums, artists, tracks, playlists, favorites, custom pages, …) stay built
+                            // while hidden, the last keptMax of them, so going back to one only shows it; other pages are rebuilt on
+                            // each visit. A kept page is built asynchronously, so the window keeps drawing while it builds.
+                            readonly property int keptMax: 8
+                            // route -> its kept Loader, and the kept routes from the least recently shown on
+                            property var kept: ({})
+                            property var keptOrder: []
+                            // the other pages' Loader source
+                            property string transientSource: ""
+                            // the loader for the route, the one showing, the one fading out under it and the one entering
+                            property Loader wanted: null
+                            property Loader shown: null
+                            property Loader leaving: null
+                            property Loader entering: null
                             property string enteredRoute: ""
+                            // Back and Forward settle in from slightly larger, a new visit from slightly smaller
+                            property real enterScale: PlayerMetrics.pageEnterScale
                             // the final size, so the page lays out once while the panel and bar slide
-                            readonly property real pageWidth: Math.max(0, main.width - (sideHost.overlay || !sideHost.shown ? 0 : sideHost.fullWidth + Theme.windowInset))
-                            readonly property real pageHeight: Math.max(0, pages.height - topBar.height - Theme.windowInset - (bottomBar.shown ? bottomBar.height + Theme.windowInset : 0))
+                            readonly property real pageWidth: Math.max(0, main.finalWidth - (sideHost.overlay || !sideHost.shown ? 0 : sideHost.dockedFull + Theme.windowInset))
+                            readonly property real pageHeight: Math.max(0, pages.height - topBar.height - Theme.windowInset - (bottomBar.shown && !window.floatingBar ? bottomBar.height + Theme.windowInset : 0))
+                            readonly property string route: Router.route
+                            readonly property bool switching: Router.switching
+                            onRouteChanged: {
+                                if (!Router.switching)
+                                    follow();
+                            }
+                            onSwitchingChanged: {
+                                if (!Router.switching)
+                                    follow();
+                            }
+                            Component.onCompleted: follow()
 
-                            onHomeWantedChanged: {
-                                if (!homeWanted)
+                            function sourceOf(page: string): string {
+                                switch (page) {
+                                case "home":
+                                    return "HomePage.qml";
+                                case "album":
+                                    return "AlbumPage.qml";
+                                case "artist":
+                                    return "ArtistPage.qml";
+                                case "playlist":
+                                    return "PlaylistPage.qml";
+                                case "libraries":
+                                    return "LibrariesPage.qml";
+                                case "search":
+                                    return "SearchPage.qml";
+                                case "history":
+                                    return "HistoryPage.qml";
+                                case "stats":
+                                    return "StatisticsPage.qml";
+                                }
+                                return "BrowsePage.qml";
+                            }
+
+                            // the loader for the route, built or found
+                            function follow() {
+                                wanted = null;
+                                const page = Router.page;
+                                const source = sourceOf(page);
+                                if (keeps(source)) {
+                                    const route = Router.route;
+                                    // the first page of the window is built at once
+                                    const loader = (kept[route] as Loader) ?? build(route, page, Router.itemId, source, shown !== null);
+                                    keptOrder = keptOrder.filter(r => r !== route).concat([route]);
+                                    wanted = loader;
+                                    evict();
+                                } else {
+                                    transientSource = source;
+                                    wanted = pageLoader;
+                                }
+                                settle();
+                            }
+
+                            function keeps(source: string): bool {
+                                return source === "HomePage.qml" || source === "BrowsePage.qml";
+                            }
+
+                            function build(route: string, page: string, itemId: string, source: string, async: bool): Loader {
+                                const loader = keptPage.createObject(contentPane, {
+                                    "route": route,
+                                    "asynchronous": async,
+                                    "width": pageWidth,
+                                    "height": pageHeight
+                                }) as Loader;
+                                loader.setSource(source, source === "HomePage.qml" ? {} : {
+                                    "page": page,
+                                    "itemId": itemId
+                                });
+                                kept[route] = loader;
+                                return loader;
+                            }
+
+                            // the navigation entries' pages are built ahead, one at a time once the window shows a page, so a first
+                            // visit only shows its page too
+                            readonly property var navEntries: Router.navEntries
+                            onNavEntriesChanged: prebuildTimer.restart()
+                            function prebuild() {
+                                if (!shown || !CatalogService.librariesLoaded || Object.keys(kept).some(r => kept[r].status === Loader.Loading))
                                     return;
-                                homeBuilt = true;
-                                homeShown = true;
-                                homeExit.stop();
+                                for (const entry of navEntries) {
+                                    const to = UiConfig.entryRoute(entry);
+                                    const route = to.page + "/" + to.itemId;
+                                    const source = sourceOf(to.page);
+                                    if (!keeps(source) || kept[route])
+                                        continue;
+                                    if (keptOrder.length >= keptMax)
+                                        return;
+                                    build(route, to.page, to.itemId, source, true);
+                                    // the first to go when a visited page needs the room
+                                    keptOrder = [route].concat(keptOrder);
+                                    return;
+                                }
                             }
-                            Component.onCompleted: {
-                                homeBuilt = homeWanted;
-                                homeShown = homeWanted;
+
+                            Timer {
+                                id: prebuildTimer
+                                interval: PlayerMetrics.prebuildDelay
+                                running: contentPane.shown !== null && CatalogService.librariesLoaded
+                                onTriggered: contentPane.prebuild()
                             }
-                            // starts the shown page's enter once it is built; the page left (Home, which stays) fades out
+
+                            // drops the least recently shown kept pages beyond keptMax, never one in use
+                            function evict() {
+                                const busy = [wanted, shown, leaving];
+                                let order = keptOrder;
+                                while (order.length > keptMax) {
+                                    const route = order.find(r => busy.indexOf(kept[r]) < 0);
+                                    if (route === undefined)
+                                        break;
+                                    kept[route].destroy();
+                                    delete kept[route];
+                                    order = order.filter(r => r !== route);
+                                }
+                                keptOrder = order;
+                            }
+
+                            // shows the wanted page once it is built and starts its enter; a kept page left fades out under it
                             function settle() {
-                                const loader = homeWanted ? homeLoader : pageLoader;
-                                if (loader.status !== Loader.Ready || enteredRoute === Router.route)
+                                const loader = wanted;
+                                if (!loader || loader.status !== Loader.Ready || enteredRoute === Router.route)
                                     return;
                                 const first = enteredRoute === "";
                                 enteredRoute = Router.route;
-                                if (first || !Theme.animationsEnabled) {
-                                    if (loader === pageLoader)
-                                        homeShown = false;
-                                    return;
+                                const previous = shown;
+                                shown = loader;
+                                const animate = !first && Theme.animationsEnabled;
+                                if (previous && previous !== loader) {
+                                    pageExit.stop();
+                                    if (previous === pageLoader)
+                                        transientSource = "";
+                                    else if (animate) {
+                                        if (entering === previous) {
+                                            pageEnter.stop();
+                                            previous.scale = 1;
+                                        }
+                                        leaving = previous;
+                                        pageExit.start();
+                                    }
                                 }
+                                if (!animate)
+                                    return;
                                 if (entering && entering !== loader) {
                                     entering.opacity = 1;
                                     entering.scale = 1;
                                 }
                                 entering = loader;
+                                enterScale = Router.historyStep ? PlayerMetrics.pageBackScale : PlayerMetrics.pageEnterScale;
                                 pageEnter.restart();
-                                if (loader !== pageLoader)
-                                    return;
-                                // Router sets the page and then its id, so a visit can settle twice; a restart would hide Home at once
-                                if (homeShown && !homeExit.running)
-                                    homeExit.start();
                             }
 
-                            Loader {
-                                id: homeLoader
-                                objectName: "keptHome"
-                                active: contentPane.homeBuilt
-                                visible: contentPane.homeShown
-                                enabled: contentPane.homeWanted
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                width: contentPane.pageWidth
-                                height: contentPane.pageHeight
-                                source: "HomePage.qml"
-                                onStatusChanged: contentPane.settle()
+                            Component {
+                                id: keptPage
+
+                                Loader {
+                                    id: keptLoader
+                                    required property string route
+                                    // PageScroll finds a kept page and its route by it
+                                    objectName: "kept:" + route
+                                    visible: contentPane.shown === keptLoader || contentPane.leaving === keptLoader
+                                    enabled: contentPane.shown === keptLoader
+                                    anchors.left: parent?.left
+                                    anchors.top: parent?.top
+                                    onStatusChanged: {
+                                        contentPane.settle();
+                                        if (status === Loader.Ready)
+                                            Qt.callLater(contentPane.prebuild);
+                                    }
+
+                                    // a hidden page still lays out on every resize, which stalls a docking panel on any page
+                                    Binding on width {
+                                        when: keptLoader.visible
+                                        value: contentPane.pageWidth
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                    Binding on height {
+                                        when: keptLoader.visible
+                                        value: contentPane.pageHeight
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
                             }
 
                             Loader {
                                 id: pageLoader
-                                readonly property string route: Router.route
-                                // a turn later, so the source and status have followed the route
-                                onRouteChanged: Qt.callLater(contentPane.settle)
-                                active: !contentPane.homeWanted
+                                active: contentPane.transientSource !== ""
                                 anchors.left: parent.left
                                 anchors.top: parent.top
                                 width: contentPane.pageWidth
                                 height: contentPane.pageHeight
                                 onStatusChanged: contentPane.settle()
-                                source: {
-                                    switch (Router.page) {
-                                    case "album":
-                                        return "AlbumPage.qml";
-                                    case "artist":
-                                        return "ArtistPage.qml";
-                                    case "playlist":
-                                        return "PlaylistPage.qml";
-                                    case "libraries":
-                                        return "LibrariesPage.qml";
-                                    case "search":
-                                        return "SearchPage.qml";
-                                    case "history":
-                                        return "HistoryPage.qml";
-                                    }
-                                    return "BrowsePage.qml";
-                                }
+                                source: contentPane.transientSource
                             }
 
                             ParallelAnimation {
@@ -528,7 +790,7 @@ DFloatingWindow {
                                 NumberAnimation {
                                     target: contentPane.entering
                                     property: "scale"
-                                    from: PlayerMetrics.pageEnterScale
+                                    from: contentPane.enterScale
                                     to: 1
                                     duration: Theme.expressiveDurations.normal
                                     easing.type: Easing.BezierSpline
@@ -537,8 +799,8 @@ DFloatingWindow {
                             }
 
                             NumberAnimation {
-                                id: homeExit
-                                target: homeLoader
+                                id: pageExit
+                                target: contentPane.leaving
                                 property: "opacity"
                                 from: 1
                                 to: 0
@@ -547,22 +809,24 @@ DFloatingWindow {
                                 easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
                                 // the hidden page starts over at full opacity
                                 onStopped: {
-                                    homeLoader.opacity = 1;
-                                    if (!contentPane.homeWanted)
-                                        contentPane.homeShown = false;
+                                    if (!contentPane.leaving)
+                                        return;
+                                    contentPane.leaving.opacity = 1;
+                                    contentPane.leaving = null;
                                 }
                             }
                         }
 
                         Rectangle {
                             anchors.fill: parent
-                            visible: sideHost.overlay && sideHost.reveal > 0
+                            visible: sideHost.overlayMix > 0 && sideHost.reveal > 0
                             radius: PlayerMetrics.paneRadius
                             color: Theme.scrimColor
-                            opacity: Theme.scrimAlpha * sideHost.reveal
+                            opacity: Theme.scrimAlpha * sideHost.reveal * sideHost.overlayMix
 
                             MouseArea {
                                 anchors.fill: parent
+                                enabled: sideHost.overlay
                                 onClicked: Router.panel = ""
                             }
                         }
@@ -572,25 +836,36 @@ DFloatingWindow {
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
-                            // a compact window has no room beside the page, so the panel covers it
-                            readonly property bool overlay: window.compact
+                            // covering the page, it ends above the pill
+                            anchors.bottomMargin: Router.pageEndInset * overlayMix
+                            // a compact window has no room beside the page, so the panel covers it; the docked panel a
+                            // narrowing window drops still slides out at its own width
+                            readonly property bool overlay: window.compact && content !== sidePanelComponent
                             readonly property bool covering: overlay && Router.panel !== ""
                             readonly property Component wanted: window.sidePanel ? sidePanelComponent : Router.panel !== "" ? panelComponent : null
                             // keeps the outgoing panel on screen while the host closes
                             property Component held: null
                             readonly property Component content: wanted ?? held
-                            readonly property real fullWidth: overlay ? parent.width - PlayerMetrics.compactPanelPeek : content === sidePanelComponent ? PlayerMetrics.sidePanelWidth : PlayerMetrics.queueWidth
+                            readonly property real dockedFull: content === sidePanelComponent ? PlayerMetrics.sidePanelWidth : PlayerMetrics.queueWidth
+                            // the content's width, apart from reveal: the panel slides in instead of reflowing as it grows
+                            readonly property real fullWidth: dockedFull + (coverWidth - dockedFull) * overlayMix
                             readonly property bool shown: wanted !== null
                             // animated instead of the width, so resizing the window doesn't make the panel trail behind
                             property real reveal: shown && panelLoader.status === Loader.Ready ? 1 : 0
                             // animated instead of the width for the same reason
                             property real dockMix: content === sidePanelComponent ? 1 : 0
+                            property real overlayMix: overlay ? 1 : 0
+                            readonly property real dockedWidth: PlayerMetrics.queueWidth + (PlayerMetrics.sidePanelWidth - PlayerMetrics.queueWidth) * dockMix
+                            // capped at the widest compact one, so widening settles beside the page without first growing
+                            readonly property real coverWidth: Math.min(parent.width, compactMax) - PlayerMetrics.compactPanelPeek
+                            // this area's width in a window at the compact breakpoint, where automatic navigation has the bar
+                            readonly property real compactMax: PlayerMetrics.compactBreakpoint - window.width + main.finalWidth + (SettingsData.navStyle === "auto" && window.railNav ? window.railWidth - Theme.windowInset : 0)
                             property Item returnFocus: null
 
-                            width: (overlay ? fullWidth : PlayerMetrics.queueWidth + (PlayerMetrics.sidePanelWidth - PlayerMetrics.queueWidth) * dockMix) * reveal
+                            width: (dockedWidth + (coverWidth - dockedWidth) * overlayMix) * reveal
                             visible: shown || reveal > 0
                             radius: UiConfig.attachedPanes ? 0 : PlayerMetrics.paneRadius
-                            color: UiConfig.attachedPanes && !overlay ? "transparent" : SettingsMetrics.paneColor
+                            color: UiConfig.attachedPanes ? Theme.withAlpha(SettingsMetrics.paneColor, SettingsMetrics.paneColor.a * overlayMix) : SettingsMetrics.paneColor
                             clip: true
 
                             onWantedChanged: {
@@ -620,13 +895,20 @@ DFloatingWindow {
                             }
 
                             Behavior on dockMix {
-                                enabled: Theme.animationsEnabled
+                                // a closed host takes its next content's width at once
+                                enabled: Theme.animationsEnabled && sideHost.reveal > 0
                                 PanelMotion {}
                             }
 
-                            // full width from the start: the panel slides in instead of reflowing as it grows
+                            Behavior on overlayMix {
+                                enabled: Theme.animationsEnabled && sideHost.reveal > 0
+                                PanelMotion {}
+                            }
+
                             Loader {
                                 id: panelLoader
+                                // built off the main thread while closed (reveal waits for it); a swap in an open host stays synchronous so the host doesn't close meanwhile
+                                asynchronous: sideHost.reveal === 0
                                 anchors.left: parent.left
                                 anchors.top: parent.top
                                 height: sideHost.height
@@ -661,13 +943,21 @@ DFloatingWindow {
                         // the page's height reads this: visible also follows the hidden parent
                         readonly property bool shown: !window.sidePanel && PlayerService.current !== null
                         property real barReveal: shown ? 1 : 0
+                        // the space under the bar; the pill floats that far over the content pane's bottom
+                        readonly property real gap: floating ? Theme.windowInset + PlayerMetrics.floatingMargin : Theme.windowInset
+                        // how far the shown bar reaches up from the window's bottom
+                        readonly property real reach: height + gap
+                        // the content pane's centre at its final width, so the pill doesn't trail a sliding panel;
+                        // the pane sits at the end of main in right-to-left layouts
+                        readonly property real paneCentre: main.x + (I18n.isRtl ? main.width - contentPane.pageWidth / 2 : contentPane.pageWidth / 2)
                         visible: barReveal > 0
-                        anchors.left: parent.left
-                        anchors.right: parent.right
+                        floating: window.floatingBar
+                        x: floating ? paneCentre - width / 2 : Theme.windowInset
+                        // a compact window gives the pill its whole width
+                        width: floating ? Math.min(window.compact ? Number.POSITIVE_INFINITY : PlayerMetrics.floatingMaxWidth, contentPane.pageWidth - PlayerMetrics.floatingMargin * 2) : parent.width - Theme.windowInset * 2
                         anchors.bottom: parent.bottom
-                        anchors.margins: Theme.windowInset
                         // at 0 its top edge is the window's bottom, which is where the page's edge rests without it
-                        anchors.bottomMargin: Theme.windowInset - (height + Theme.windowInset) * (1 - barReveal)
+                        anchors.bottomMargin: gap - reach * (1 - barReveal)
                         compact: window.compact
 
                         Behavior on barReveal {
@@ -703,6 +993,14 @@ DFloatingWindow {
                         xScale: 1 - (1 - PlayerMetrics.pageEnterScale) * Math.pow(1 - viewLoader.entry, 2)
                         yScale: xScale
                     }
+                }
+
+                // a click that opened the view must not reach it before it shows
+                MouseArea {
+                    anchors.fill: viewLoader
+                    visible: body.fullWanted && viewLoader.entry === 0 && viewLoader.status !== Loader.Error
+                    hoverEnabled: true
+                    acceptedButtons: Qt.AllButtons
                 }
             }
 
@@ -764,7 +1062,7 @@ DFloatingWindow {
 
         Snackbar {
             z: Theme.zToast
-            bottomInset: DaemonBridge.connected && !Router.nowPlayingOpen ? (bottomBar.height + Theme.windowInset) * bottomBar.barReveal : 0
+            bottomInset: DaemonBridge.connected && !Router.nowPlayingOpen ? bottomBar.reach * bottomBar.barReveal : 0
         }
 
         TextPromptDialog {

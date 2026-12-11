@@ -4,13 +4,21 @@
 #   artists, three albums, 21 tracks and the playlist "Server Mix"; its password sits in a fresh keyring on the private
 #   bus. The session waits for its catalog sync. Needs gnome-keyring-daemon. Writing MS to "$W/server/delay" makes it
 #   answer every call after MS milliseconds; deleting the file stops that.
+#   settle [SECONDS] [MS]  the pause after an action: returns once the main window (and its menus) drew nothing for MS ms
+#                    (250), after SECONDS (1.5, or SETTLE) at the latest. A window that draws every frame, like one with a
+#                    playing track, waits the whole SECONDS: pause first when the scenario allows it
+#   calm [WINDOW] [MS] [SECONDS]  the same for main or settings; fails after SECONDS (9) instead of giving up quietly
+#   wait_until WHAT SECONDS CMD...  polls CMD until it succeeds; fails the run with WHAT when it doesn't in time.
+#                    ask_is WANT NAME ARGS makes a condition of an ask: wait_until "the route" 10 ask_is albums/ route
+#   HEADLESS_PROFILE=1  times every sleep, calm, ask/ui, dp and screenshot into out/profile.log and prints the totals
 #   shot NAME        screenshot to out/NAME.png
 #   go PAGE          show a page: home, libraries, history, search, ...
 #   expand true|false  open or close the full now playing view
 #   look MODE STYLE  theme and player style: look dark m3e
 #   element TYPE CONTEXT  run a player element: element queue view
 #   ui NAME ARGS     any function of the headless IPC target in run.sh: ui open album ID, ui settings PAGE, ui playerLook attached,
-#                    ui pageOptions tracks '{"lines":["format"]}', ui addElement fullBento title '{"type":"text"}'
+#                    ui pageOptions tracks '{"lines":["format"]}', ui addElement fullBento title '{"type":"text"}',
+#                    ui nowPlayingPatch '{"paneTabs":false}' sets any Now playing key, ui pageEndInset 80 pads the page ends
 #   dp ARGS          the dplayer CLI against this sandbox: dp play "$W/music", dp pause
 #   rpc METHOD JSON  one daemon IPC call; prints the whole reply
 #   pointer m X Y | c | r | d | u | D | U | s MS | w NOTCHES   through a real virtual pointer: move, click, right click,
@@ -18,14 +26,73 @@
 #                    timing: pointer "$(printf 'D\ns 30\nU')"
 #   pointer b | f [MS [DX]]   hold the side button (back) or the extra button (forward) for MS, moving DX halfway
 #   ask NAME ARGS    like ui, but prints the reply: ask route
-#   click X Y        move and click
+#   pref NAME JSON   set an app setting (SettingsData[NAME]) from JSON: ui pref albumLayout '"sideBySide"'
+#   rect OBJECTNAME  ask rect NAME prints "X Y W H enabled" of the first visible item with that objectName, "" when none;
+#                    ask rect and ask namedAll print points relative to the window's top-left corner, which click does not know:
+#                    add winat's origin, or use wclick, clickrect and clicknamed
+#   winat [TITLE]    "X Y": the top-left corner of the main window (or the window with that title)
+#   wclick X Y [TITLE]  click at a point given relative to a window
+#   clickrect NAME   click the middle of the item ask rect NAME finds; fails when none shows
+#   clicknamed LABEL [N]  click the middle of the Nth (default 1st) item ask namedAll LABEL finds (accessible name or text); fails when none shows
+#   clickunder NAME LABEL  click the item labelled LABEL inside the item with objectName NAME (a tab of the Library tabs)
+#   other ask helpers: navLit (the selected navigation entry), tint (the page tint), playingTiles, carouselX, topItem
+#                    (the tile at the top of a page's list), heroRect (an album's cover and facts), dialTiles (Speed dial),
+#                    prefValue NAME (an app setting as JSON)
+#   themeColor NAME  ask themeColor primary prints Theme.primary as #rrggbb
+#   objectText NAME, countObjects NAME   the text of the first visible item with that objectName, and how many there are
+#   swatches         ask swatches prints "X Y W H chosen" per Base color swatch of the settings window (window coordinates)
+#   settingsFocusSearch, settingsResults   focus the settings search field (then wtype the query); "page title" per result
+#   click X Y        move and click, in output coordinates
 #   frames NAME CMD  run CMD and write the ms between the main window's frames while its moving parts move to out/NAME.frames
 #   rclick X Y       move and right click
+#   ask timed ACTION ARG, then ask timedStop: the ms to the first frame and between frames while ACTION runs; besides
+#                    go, open, back and expand: forward, next, prev, queueAdd N, queueRemove I, queueMove "FROM TO",
+#                    pane lyrics|queue, libraryTab NAME, railLabels, dock, prompt TITLE (run.sh lists them)
+#   ui timedFrom main|settings  records like timed without acting: the scenario clicks or types, then ask timedStop;
+#                    ask sinceFrame (ms since its last frame) and ask timedLayouts ("page view": width changes) go with it
+#   ui act ACTION ARG  one of timed's newer actions, untimed: ui act next "", ui act pane queue
+#   idleframes MS [settings]  the frames the main (or settings) window draws in the next MS ms; 0 when settled
+#   ask props TYPE PROP  JSON array of PROP over the visible items (both windows and open menus) whose type name starts
+#                    with TYPE, or with .NAME that have a property NAME; PROP* multiplies it along the parents:
+#                    ask props TextSlide text, ask props .entry 'opacity*'
+#   ask menuRows PROP  the same over the rows of the open menus: ask menuRows 'opacity*'
+#   ask scaleAt X Y main|settings  the smallest scale an item at that window point is drawn with
 #   dimmed A B       1 when the settings window's left edge is darker in out/B.png than in out/A.png: a dialog opened
 #                    between the shots really draws its scrim, rather than only reporting itself open
-dp() { dplayer-dev "$@"; }
-# The UI runtime through the dev build, like the window launcher starts it; a function, so the real qs stays on PATH for the fallback. Warn level keeps the runtime's "Loaded" line out of every call's stderr.
-qs() { DPLAYER_LOG_LEVEL=warn dplayer-dev qs "$@"; }
+# HEADLESS_PROFILE=1 times every sleep, UI call, daemon call and screenshot of the scenario into out/profile.log and
+# prints where the run's seconds went at the end: per kind, and the scenario lines that cost the most.
+if [ -n "${HEADLESS_PROFILE:-}" ]; then
+    prof() {
+        local kind=$1 start=${EPOCHREALTIME/./} rc i at="?"
+        shift
+        "$@"
+        rc=$?
+        for i in "${!BASH_SOURCE[@]}"; do
+            [ "${BASH_SOURCE[$i]}" = "$SCENARIO" ] && { at=${BASH_LINENO[$((i - 1))]}; break; }
+        done
+        echo "$kind $((${EPOCHREALTIME/./} - start)) $at" >>"$W/out/profile.log"
+        return $rc
+    }
+    sleep() { prof sleep command sleep "$@"; }
+    grim() { prof shot command grim "$@"; }
+    hyprctl() { prof hyprctl command hyprctl "$@"; }
+    magick() { prof image command magick "$@"; }
+    python3() { prof python command python3 "$@"; }
+    wtype() { prof keys command wtype "$@"; }
+    profile_report() { # microseconds the scenario took
+        [ -s "$W/out/profile.log" ] || return 0
+        awk -v wall="$1" '
+            { us[$1] += $2; n[$1]++; line[$3] += $2; kind[$3] = kind[$3] " " $1 }
+            END {
+                for (k in us) { sum += us[k]; printf "profile %-8s %7.1f s %6d calls\n", k, us[k] / 1e6, n[k] }
+                printf "profile %-8s %7.1f s (everything else: shell work, waiting on pipes)\n", "other", (wall - sum) / 1e6
+                for (l in line) printf "profile-line %d %.1f\n", l, line[l] / 1e6 | "sort -k3 -nr | head -12"
+            }' "$W/out/profile.log"
+    }
+fi
+dp() { ${HEADLESS_PROFILE:+prof dp} dplayer-dev "$@"; }
+# The UI runtime through the dev build, like the window launcher starts it. Warn level keeps the runtime's "Loaded" line out of every call's stderr.
+qs() { ${HEADLESS_PROFILE:+prof ipc} env DPLAYER_LOG_LEVEL=warn dplayer-dev qs "$@"; }
 
 wait_for_daemon() {
     for _ in $(seq 1 60); do
@@ -48,21 +115,112 @@ print(f.readline().decode().strip())
 P
 }
 
+# ms of a decimal number of seconds
+ms_of() { awk -v s="$1" 'BEGIN { printf "%d", s * 1000 }'; }
+now_ms() { NOW=$((${EPOCHREALTIME/./} / 1000)); }
+# ask_is WANT NAME ARGS: the reply of ask NAME ARGS is WANT
+ask_is() { [ "$(ask "${@:2}" | tr -d '\n')" = "$1" ]; }
+# wait_until WHAT SECONDS CMD...: polls CMD every 50 ms and returns as soon as it succeeds. When it doesn't in time, the
+# run fails with a message naming WHAT.
+wait_until() {
+    local what=$1 secs=$2 end
+    shift 2
+    now_ms
+    end=$((NOW + $(ms_of "$secs")))
+    until "$@" >/dev/null 2>&1; do
+        now_ms
+        if [ "$NOW" -ge "$end" ]; then
+            echo "FAIL timed out after ${secs}s waiting for $what" | tee -a "$W/out/facts.txt" >&2
+            qs log -p "$W/tree" >"$W/out/ui.log" 2>&1
+            exit 1
+        fi
+        command sleep 0.05
+    done
+}
+# quiet_ms WINDOW: ms since the window last presented a frame, -1 when it isn't there. Not through qs, so a profile
+# counts a calm as one step.
+quiet_ms() { env DPLAYER_LOG_LEVEL=warn dplayer-dev qs ipc -p "$W/tree" call headless quietMs "$1" 2>/dev/null; }
+# calm [WINDOW] [MS] [SECONDS]: returns 0 once the window (main, or settings) presented no frame for MS ms (250) and the
+# call is at least MS old, so the first frame of an action the window hasn't answered yet still counts; 1 when that
+# doesn't happen within SECONDS (9).
+calm_() {
+    local win=${1:-main} ms=${2:-250} q start end nap
+    now_ms
+    start=$NOW
+    end=$((NOW + $(ms_of "${3:-9}")))
+    while :; do
+        now_ms
+        nap=$((start + ms - NOW))
+        if [ "$nap" -le 0 ]; then
+            q=$(quiet_ms "$win")
+            [ "${q:--1}" -ge "$ms" ] && return 0
+            now_ms
+            [ "$NOW" -ge "$end" ] && return 1
+            nap=$ms
+            [ "${q:--1}" -ge 0 ] && nap=$((ms - q))
+        fi
+        [ "$nap" -lt 20 ] && nap=20
+        [ "$nap" -gt 900 ] && nap=900
+        printf -v nap '0.%03d' "$nap"
+        command sleep "$nap"
+    done
+}
+calm() { ${HEADLESS_PROFILE:+prof calm} calm_ "$@"; }
+# settle [SECONDS] [MS]: the pause after an action that animates or loads: returns once the main window presented no
+# frame for MS ms (250), after SECONDS (SETTLE, else 1.5) at the latest. A window that never rests, like one with a
+# playing seekbar updating, costs the whole of SECONDS, the fixed wait this replaces.
+settle() { calm main "${2:-250}" "${1:-${SETTLE:-1.5}}" || true; }
 ask() { qs ipc -p "$W/tree" call headless "$@"; }
 ui() { qs ipc -p "$W/tree" call headless "$@" >/dev/null; }
-go() { ui go "$1"; sleep "${SETTLE:-1.5}"; }
-expand() { ui expand "$1"; sleep "${SETTLE:-1.5}"; }
-look() { ui look "$1" "$2"; sleep "${SETTLE:-1.5}"; }
+go() {
+    ui go "$1"
+    wait_until "the route $1/" 10 ask_is "$1/" route
+    settle "" 200
+}
+expand() {
+    ui expand "$1"
+    wait_until "the full view to be $1" 10 ask_is "$1" nowPlaying
+    settle "" 200
+}
+look() {
+    ui look "$1" "$2"
+    settle "" 200
+}
 element() { ui element "$1" "$2"; }
 shot() { grim "$W/out/$1.png"; }
+# logmark FILE prints a mark; logsince FILE MARK prints the lines added since it. The UI log rotates at 2 MiB, and
+# after a rotation the earlier lines are in FILE.1.
+logmark() { echo "$(stat -c %i "$1"):$(($(wc -l <"$1") + 1))"; }
+logsince() {
+    if [ "$(stat -c %i "$1")" = "${2%%:*}" ]; then
+        tail -n "+${2#*:}" "$1"
+    else
+        tail -n "+${2#*:}" "$1.1"
+        cat "$1"
+    fi
+}
 # frames NAME CMD...: runs CMD, then records for 1.5 s the ms between frames, from the first to the last one in which the main window's moving parts moved, in out/NAME.frames
 frames() {
     local name=$1
     shift
     qs ipc -p "$W/tree" call headless framesStart >/dev/null
     "$@"
-    sleep 1.5
+    # 700 ms of quiet: a stall inside the motion is itself a gap to record, so the wait must outlast any stall worth failing on
+    calm main 700 1.5
     qs ipc -p "$W/tree" call headless framesStop >"$W/out/$name.frames"
+}
+
+idleframes() {
+    ui idleStart "${2:-main}"
+    sleep "$(awk "BEGIN { print $1 / 1000 }")"
+    ask idleStop
+}
+
+# winat [TITLE]: "X Y", the top-left corner of the window with that title (default the main window)
+winat() {
+    hyprctl -j clients | python3 -I -c 'import json, sys
+c = next(c for c in json.load(sys.stdin) if c["title"] == sys.argv[1])
+print(*c["at"])' "${1:-Dux Player}"
 }
 
 pointer() {
@@ -75,6 +233,27 @@ pointer() {
 }
 click() { pointer m "$(($1 - 2))" "$2"; sleep 0.1; pointer m "$1" "$2"; sleep 0.3; pointer "${3:-c}"; }
 rclick() { click "$1" "$2" r; }
+# wclick X Y [TITLE]: click at a point relative to the window, the way ask rect, ask namedAll and ask settingsPoint report one
+wclick() {
+    local wx wy
+    read -r wx wy < <(winat "${3:-}")
+    click "$((wx + $1))" "$((wy + $2))"
+}
+clickrect() {
+    local x y w h enabled
+    read -r x y w h enabled < <(ask rect "$1")
+    [ -n "$x" ] && wclick "$((x + w / 2))" "$((y + h / 2))"
+}
+clicknamed() {
+    local x y w h
+    read -r x y w h < <(ask namedAll "$1" | sed -n "${2:-1}p")
+    [ -n "$x" ] && wclick "$((x + w / 2))" "$((y + h / 2))"
+}
+clickunder() {
+    local x y
+    read -r x y < <(ask namedUnder "$1" "$2")
+    [ -n "$x" ] && wclick "$x" "$y"
+}
 
 dimmed() {
     hyprctl -j clients | python3 -I -c '

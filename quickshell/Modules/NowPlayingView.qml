@@ -38,6 +38,13 @@ Rectangle {
             event.accepted = false;
     }
 
+    // the blurred cover at the back, only while Full view background is on
+    Loader {
+        anchors.fill: parent
+        active: UiConfig.fullBackgroundBlur
+        sourceComponent: FullViewBackground {}
+    }
+
     // swallows clicks so the pages underneath stay inert
     MouseArea {
         anchors.fill: parent
@@ -120,6 +127,8 @@ Rectangle {
 
     Loader {
         id: player
+        // over the pane beside it, which it covers as it widens on close
+        z: 1
         anchors.left: parent.left
         anchors.top: closeButton.bottom
         anchors.bottom: parent.bottom
@@ -127,12 +136,22 @@ Rectangle {
         anchors.topMargin: Theme.spacingL
         width: (root.beside ? parent.width / 2 : parent.width) - Theme.spacingXL * 2
         sourceComponent: root.m3e ? m3ePlayer : bentoPlayer
+
+        // the card makes room for the pane beside it and takes the room back as the pane fades
+        Behavior on width {
+            enabled: Theme.animationsEnabled && root.visible
+            NumberAnimation {
+                duration: Theme.expressiveDurations.normal
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.expressiveCurves.emphasized
+            }
+        }
     }
 
     Component {
         id: bentoPlayer
         BentoPlayer {
-            inPlace: root.inPlace ? (root.pane === "queue" ? queuePane : lyricsPane) : null
+            inPlace: root.inPlace ? paneSwap : null
             artNote: root.artNote
         }
     }
@@ -140,37 +159,58 @@ Rectangle {
     Component {
         id: m3ePlayer
         M3EPlayer {
-            inPlace: root.inPlace ? (root.pane === "queue" ? queuePane : lyricsPane) : null
+            inPlace: root.inPlace ? paneSwap : null
             artNote: root.artNote
             beside: root.beside
             joined: root.joined
         }
     }
 
+    // the right half, where the card's half width leaves room
     Loader {
-        anchors.left: player.right
-        anchors.right: parent.right
+        x: I18n.isRtl ? Theme.spacingXL : parent.width / 2
+        width: parent.width / 2 - Theme.spacingXL
         anchors.top: player.top
         anchors.bottom: parent.bottom
-        anchors.margins: Theme.spacingXL
-        anchors.topMargin: 0
-        active: root.beside
-        sourceComponent: root.pane === "queue" ? queuePane : lyricsPane
+        anchors.bottomMargin: Theme.spacingXL
+        active: root.beside || opacity > 0
+        opacity: root.beside ? 1 : 0
+        sourceComponent: paneSwap
+
+        Behavior on opacity {
+            enabled: Theme.animationsEnabled && root.visible
+            NumberAnimation {
+                duration: Theme.expressiveDurations.expressiveEffects
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
+            }
+        }
     }
 
-    component PaneFade: NumberAnimation {
-        from: 0
-        to: 1
-        running: Theme.animationsEnabled
-        duration: Theme.expressiveDurations.expressiveEffects
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Theme.expressiveCurves.expressiveEffects
+    // the tabs ride in the pane's top row; without lyrics there is only the queue to show
+    readonly property Component tabs: UiConfig.paneTabsOn && UiConfig.lyricsOn ? paneTabs : null
+
+    Component {
+        id: paneTabs
+        PaneTabs {}
+    }
+
+    Component {
+        id: paneSwap
+        PaneSwap {
+            current: root.pane
+            order: ["lyrics", "queue"]
+            sources: ({
+                    "lyrics": lyricsPane,
+                    "queue": queuePane
+                })
+        }
     }
 
     Component {
         id: lyricsPane
         LyricsView {
-            PaneFade on opacity {}
+            leading: root.tabs
             radius: root.paneRadius
             cardColor: root.paneColor
             artScheme: ArtColors.nowPlaying
@@ -183,10 +223,9 @@ Rectangle {
             radius: root.paneRadius
             color: root.paneColor
 
-            PaneFade on opacity {}
-
             QueueList {
                 anchors.fill: parent
+                leading: root.tabs
             }
         }
     }

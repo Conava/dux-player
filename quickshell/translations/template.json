@@ -175,6 +175,13 @@
     "comment": ""
   },
   {
+    "term": "%1 days",
+    "translation": "",
+    "context": "statistics range",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "%1 doesn't support editing playlists",
     "translation": "",
     "context": "why playlist editing is disabled, %1 is the server library",
@@ -371,6 +378,13 @@
     "comment": ""
   },
   {
+    "term": "%1 up next",
+    "translation": "",
+    "context": "queue: tracks after the current one",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "%1 · %2",
     "translation": "",
     "context": "lyrics source and its timing | two facts joined by a dot",
@@ -395,6 +409,13 @@
     "term": "%1 · track %2 of %3 · %4 / %5",
     "translation": "",
     "context": "continue listening facts: artist · position in queue · elapsed / total",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "%1%",
+    "translation": "",
+    "context": "percentage, %1 is a whole number",
     "reference": "",
     "comment": ""
   },
@@ -525,6 +546,13 @@
     "comment": ""
   },
   {
+    "term": "1 up next",
+    "translation": "",
+    "context": "queue: one track after the current one",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "1 year",
     "translation": "",
     "context": "play history duration",
@@ -605,6 +633,13 @@
     "term": "Account has no password",
     "translation": "",
     "context": "edit server dialog toggle",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Across the top",
+    "translation": "",
+    "context": "now playing zone: a line the bar's full width above its row",
     "reference": "",
     "comment": ""
   },
@@ -721,7 +756,7 @@
     "comment": ""
   },
   {
-    "term": "Add this rule to your %1 config to open windows floating:",
+    "term": "Add this rule to the %1 config to open windows floating:",
     "translation": "",
     "context": "open floating snippet intro, %1 is the compositor",
     "reference": "",
@@ -784,7 +819,7 @@
     "comment": ""
   },
   {
-    "term": "Added by you",
+    "term": "Added manually",
     "translation": "",
     "context": "queue row: a track put in with play next or add to queue",
     "reference": "",
@@ -850,6 +885,13 @@
     "term": "Album details",
     "translation": "",
     "context": "details dialog title",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Album page",
+    "translation": "",
+    "context": "pages setting: album page layout",
     "reference": "",
     "comment": ""
   },
@@ -959,6 +1001,20 @@
     "comment": ""
   },
   {
+    "term": "Already added as %1",
+    "translation": "",
+    "context": "why a server can't be added, %1 is the library for the same account",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Already in %1",
+    "translation": "",
+    "context": "why a folder can't be added, %1 is the library that holds it",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Already on home",
     "translation": "",
     "context": "an item that is already a home shelf",
@@ -1064,7 +1120,7 @@
     "comment": ""
   },
   {
-    "term": "Approve access in your browser, then select Finish sign-in.",
+    "term": "Approve access in the browser, then select Finish sign-in.",
     "translation": "",
     "context": "Last.fm sign-in step description",
     "reference": "",
@@ -1253,9 +1309,16 @@
     "comment": ""
   },
   {
+    "term": "Back or forward",
+    "translation": "",
+    "context": "fixed keyboard shortcut",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Background",
     "translation": "",
-    "context": "general settings section label",
+    "context": "general settings section label | now playing setting",
     "reference": "",
     "comment": ""
   },
@@ -1368,6 +1431,20 @@
     "term": "Blur behind menus",
     "translation": "",
     "context": "appearance setting",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Blur other lines",
+    "translation": "",
+    "context": "lyrics setting",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Blurred cover",
+    "translation": "",
+    "context": "full view background option",
     "reference": "",
     "comment": ""
   },
@@ -1540,6 +1617,20 @@
     "comment": ""
   },
   {
+    "term": "Choose Random or Similar first.",
+    "translation": "",
+    "context": "why the tracks added setting is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Choose Similar first.",
+    "translation": "",
+    "context": "why the similar tracks setting is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Choose folder",
     "translation": "",
     "context": "library dialog folder action",
@@ -1631,6 +1722,13 @@
     "comment": ""
   },
   {
+    "term": "Clear the queue?",
+    "translation": "",
+    "context": "clear the queue confirmation title",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Click plays",
     "translation": "",
     "context": "custom page option: what a click on a track plays",
@@ -1655,6 +1753,13 @@
     "term": "Close panel",
     "translation": "",
     "context": "side panel close button",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Collection tiles",
+    "translation": "",
+    "context": "page edit mode: Favorites, Most played, History and Downloads as tiles above the playlists",
     "reference": "",
     "comment": ""
   },
@@ -1771,7 +1876,7 @@
     "comment": ""
   },
   {
-    "term": "Continue with similar tracks",
+    "term": "Continue playing",
     "translation": "",
     "context": "queue end button that keeps filling the queue",
     "reference": "",
@@ -1830,20 +1935,6 @@
     "term": "Corners",
     "translation": "",
     "context": "appearance style group",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Couldn't add the library",
-    "translation": "",
-    "context": "toast when the daemon refuses a new local library",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Couldn't add the server",
-    "translation": "",
-    "context": "toast when the daemon refuses a new server library",
     "reference": "",
     "comment": ""
   },
@@ -1960,7 +2051,7 @@
     "comment": ""
   },
   {
-    "term": "Couldn't continue with similar tracks",
+    "term": "Couldn't continue the queue",
     "translation": "",
     "context": "toast when the daemon refuses to keep filling the queue",
     "reference": "",
@@ -2096,6 +2187,13 @@
     "term": "Couldn't load the playlist",
     "translation": "",
     "context": "toast when a playlist's tracks can't be loaded",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Couldn't load the statistics",
+    "translation": "",
+    "context": "toast when the statistics can't be loaded",
     "reference": "",
     "comment": ""
   },
@@ -2338,6 +2436,13 @@
     "comment": ""
   },
   {
+    "term": "Couldn't turn off Continue playing",
+    "translation": "",
+    "context": "toast when the daemon refuses to stop filling the queue",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Couldn't use the audio output",
     "translation": "",
     "context": "snackbar when playback pauses because the sound output failed",
@@ -2376,6 +2481,13 @@
     "term": "Cover only",
     "translation": "",
     "context": "full view opens with: no lyrics or queue pane",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Cover tint",
+    "translation": "",
+    "context": "page header option",
     "reference": "",
     "comment": ""
   },
@@ -2954,13 +3066,6 @@
     "comment": ""
   },
   {
-    "term": "Enter a name.",
-    "translation": "",
-    "context": "add local library dialog, why add is disabled",
-    "reference": "",
-    "comment": ""
-  },
-  {
     "term": "Enter a path",
     "translation": "",
     "context": "library dialog action that shows a folder path field",
@@ -3017,7 +3122,7 @@
     "comment": ""
   },
   {
-    "term": "Enter your user token first.",
+    "term": "Enter the user token first.",
     "translation": "",
     "context": "why ListenBrainz sign-in is disabled",
     "reference": "",
@@ -3117,7 +3222,7 @@
   {
     "term": "Expressive",
     "translation": "",
-    "context": "title style option: the rounded condensed sans in the accent colour",
+    "context": "palette style option | title style option: the rounded condensed sans in the accent colour",
     "reference": "",
     "comment": ""
   },
@@ -3167,13 +3272,6 @@
     "term": "Favorites",
     "translation": "",
     "context": "favorite tracks: page, cache mode, library feature",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Fetches missing artist images and biographies. Artist names are sent to %1.",
-    "translation": "",
-    "context": "general setting description, %1 lists online services",
     "reference": "",
     "comment": ""
   },
@@ -3241,13 +3339,6 @@
     "comment": ""
   },
   {
-    "term": "Find it in your ListenBrainz profile settings. Stored in the system keyring.",
-    "translation": "",
-    "context": "ListenBrainz sign-in hint",
-    "reference": "",
-    "comment": ""
-  },
-  {
     "term": "Finish sign-in",
     "translation": "",
     "context": "Last.fm sign-in action",
@@ -3283,6 +3374,20 @@
     "comment": ""
   },
   {
+    "term": "Floating",
+    "translation": "",
+    "context": "player look option",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Floating applies to the bottom bar.",
+    "translation": "",
+    "context": "player look description",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Floating windows",
     "translation": "",
     "context": "general setting",
@@ -3307,6 +3412,13 @@
     "term": "Folder not found. It was removed or its drive isn't mounted.",
     "translation": "",
     "context": "why a track can't play",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Folder not found: %1",
+    "translation": "",
+    "context": "why a library can't be added, %1 is the folder",
     "reference": "",
     "comment": ""
   },
@@ -3430,6 +3542,13 @@
     "comment": ""
   },
   {
+    "term": "From the ListenBrainz profile settings, kept in the keyring.",
+    "translation": "",
+    "context": "ListenBrainz sign-in hint",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "From the playlist",
     "translation": "",
     "context": "cover dialog section",
@@ -3439,14 +3558,7 @@
   {
     "term": "Full view",
     "translation": "",
-    "context": "now playing placement option | now playing start option",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Full view opens with",
-    "translation": "",
-    "context": "now playing setting",
+    "context": "now playing placement option | now playing settings section: the full view's options | now playing start option",
     "reference": "",
     "comment": ""
   },
@@ -3633,6 +3745,13 @@
     "comment": ""
   },
   {
+    "term": "Hide labels",
+    "translation": "",
+    "context": "rail menu button",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Hide while lyrics are open",
     "translation": "",
     "context": "element option: the lyric line goes while the lyrics pane shows",
@@ -3640,7 +3759,7 @@
     "comment": ""
   },
   {
-    "term": "Highlights each word as it's sung, when the lyrics include word timing.",
+    "term": "Highlights each word as it's sung.",
     "translation": "",
     "context": "lyrics setting description",
     "reference": "",
@@ -3745,7 +3864,7 @@
     "comment": ""
   },
   {
-    "term": "Imported. %1 tracks weren't found in your libraries.",
+    "term": "Imported. %1 tracks not found.",
     "translation": "",
     "context": "snackbar after a playlist import, %1 is a count",
     "reference": "",
@@ -3766,7 +3885,7 @@
     "comment": ""
   },
   {
-    "term": "In the order you add them",
+    "term": "In the order added",
     "translation": "",
     "context": "play next order option",
     "reference": "",
@@ -3944,6 +4063,13 @@
     "term": "Jellyfin",
     "translation": "",
     "context": "library kind option",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Jump to %1",
+    "translation": "",
+    "context": "letter index button, %1 is a letter",
     "reference": "",
     "comment": ""
   },
@@ -4144,6 +4270,13 @@
     "comment": ""
   },
   {
+    "term": "Letter index",
+    "translation": "",
+    "context": "pages setting: alphabet column beside lists",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Libraries",
     "translation": "",
     "context": "navigation destination | the music libraries: page, settings tab, section",
@@ -4153,7 +4286,7 @@
   {
     "term": "Library",
     "translation": "",
-    "context": "track list column",
+    "context": "navigation destination: albums, artists, tracks and genres in tabs | track list column",
     "reference": "",
     "comment": ""
   },
@@ -4263,6 +4396,13 @@
     "comment": ""
   },
   {
+    "term": "Local lyrics files first, then the providers below.",
+    "translation": "",
+    "context": "lyrics settings intro",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Local playlist",
     "translation": "",
     "context": "playlist kind label",
@@ -4277,14 +4417,7 @@
     "comment": ""
   },
   {
-    "term": "Looks up lyrics online. Title, artist, album and length are sent to the providers below.",
-    "translation": "",
-    "context": "lyrics master setting description",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Looks up lyrics when a track is downloaded. When off, only lyrics of played tracks are kept.",
+    "term": "Looks up lyrics when a track is downloaded.",
     "translation": "",
     "context": "lyrics setting description",
     "reference": "",
@@ -4321,12 +4454,19 @@
   {
     "term": "Lyrics",
     "translation": "",
-    "context": "song lyrics: page, toggle, settings tab",
+    "context": "Lyrics | song lyrics: page, toggle, settings tab",
     "reference": "",
     "comment": ""
   },
   {
     "term": "Lyrics and queue look",
+    "translation": "",
+    "context": "now playing setting",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Lyrics and queue tabs",
     "translation": "",
     "context": "now playing setting",
     "reference": "",
@@ -4343,13 +4483,6 @@
     "term": "Lyrics file · not changed",
     "translation": "",
     "context": "lyrics source status: the user's lyrics file, never moved",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Lyrics files next to the music come first, then the providers in order. Drag to reorder.",
-    "translation": "",
-    "context": "lyrics settings intro",
     "reference": "",
     "comment": ""
   },
@@ -4462,6 +4595,13 @@
     "term": "More",
     "translation": "",
     "context": "track row menu button",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Most on %1",
+    "translation": "",
+    "context": "statistics chart: the day with the most plays",
     "reference": "",
     "comment": ""
   },
@@ -4627,6 +4767,13 @@
     "comment": ""
   },
   {
+    "term": "Neutral",
+    "translation": "",
+    "context": "palette style option",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Never",
     "translation": "",
     "context": "filter rule condition: a track that was never played",
@@ -4657,7 +4804,7 @@
   {
     "term": "Next",
     "translation": "",
-    "context": "transport button",
+    "context": "home shelf arrow | transport button",
     "reference": "",
     "comment": ""
   },
@@ -4746,6 +4893,13 @@
     "comment": ""
   },
   {
+    "term": "No genres in these plays.",
+    "translation": "",
+    "context": "statistics genres card when no played track has a genre",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "No info lines",
     "translation": "",
     "context": "page edit mode: the info lines zone is empty",
@@ -4798,6 +4952,13 @@
     "term": "No playlists",
     "translation": "",
     "context": "browse page empty state | library feature missing",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "No plays in the last %1 days.",
+    "translation": "",
+    "context": "statistics empty state",
     "reference": "",
     "comment": ""
   },
@@ -4998,6 +5159,13 @@
     "comment": ""
   },
   {
+    "term": "Not used by the floating player.",
+    "translation": "",
+    "context": "why the bottom bar settings are off",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Nothing matches \"%1\".",
     "translation": "",
     "context": "search page empty result",
@@ -5064,13 +5232,6 @@
     "term": "Off",
     "translation": "",
     "context": "option that turns something off",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Off leaves decorations to the compositor. Applies to new windows.",
-    "translation": "",
-    "context": "window title bars toggle description",
     "reference": "",
     "comment": ""
   },
@@ -5201,6 +5362,20 @@
     "comment": ""
   },
   {
+    "term": "Open or close full view",
+    "translation": "",
+    "context": "fixed keyboard shortcut",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Opens with",
+    "translation": "",
+    "context": "now playing setting",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Orange",
     "translation": "",
     "context": "color palette name",
@@ -5250,6 +5425,13 @@
     "comment": ""
   },
   {
+    "term": "Page header",
+    "translation": "",
+    "context": "pages setting: album, artist and playlist page top",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Pages",
     "translation": "",
     "context": "add entry section | settings sidebar tab label",
@@ -5260,6 +5442,13 @@
     "term": "Palette",
     "translation": "",
     "context": "color source option",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Palette style",
+    "translation": "",
+    "context": "appearance setting",
     "reference": "",
     "comment": ""
   },
@@ -5376,6 +5565,13 @@
     "comment": ""
   },
   {
+    "term": "Plain",
+    "translation": "",
+    "context": "full view background option | page header option",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Play",
     "translation": "",
     "context": "button that starts playback",
@@ -5386,13 +5582,6 @@
     "term": "Play %1",
     "translation": "",
     "context": "play button, %1 is the album or playlist",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Play after this one",
-    "translation": "",
-    "context": "queue row action",
     "reference": "",
     "comment": ""
   },
@@ -5428,6 +5617,13 @@
     "term": "Play on multiple outputs",
     "translation": "",
     "context": "playback device setting",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Play or pause",
+    "translation": "",
+    "context": "fixed keyboard shortcut",
     "reference": "",
     "comment": ""
   },
@@ -5497,7 +5693,7 @@
   {
     "term": "Playing",
     "translation": "",
-    "context": "side panel view: cover art",
+    "context": "side panel view: cover art | tile state: the queue plays from this album or playlist",
     "reference": "",
     "comment": ""
   },
@@ -5505,6 +5701,13 @@
     "term": "Playing from",
     "translation": "",
     "context": "now playing: label before where the queue came from",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Playing from and Continue playing.",
+    "translation": "",
+    "context": "now playing setting description",
     "reference": "",
     "comment": ""
   },
@@ -5635,6 +5838,13 @@
     "comment": ""
   },
   {
+    "term": "Plays per day",
+    "translation": "",
+    "context": "statistics card: a bar per day",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Pop",
     "translation": "",
     "context": "equalizer preset",
@@ -5686,7 +5896,14 @@
   {
     "term": "Previous",
     "translation": "",
-    "context": "transport button",
+    "context": "home shelf arrow | transport button",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Previous or next track",
+    "translation": "",
+    "context": "fixed keyboard shortcut",
     "reference": "",
     "comment": ""
   },
@@ -5721,7 +5938,21 @@
   {
     "term": "Queue",
     "translation": "",
-    "context": "the play queue: panel, toggle",
+    "context": "Queue | the play queue: panel, toggle",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Queue cleared",
+    "translation": "",
+    "context": "toast after clearing the queue",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Queue header",
+    "translation": "",
+    "context": "now playing setting",
     "reference": "",
     "comment": ""
   },
@@ -6034,6 +6265,13 @@
     "comment": ""
   },
   {
+    "term": "Removes the folders and the favorites and ratings of their tracks. No files are deleted.",
+    "translation": "",
+    "context": "remove local library confirmation",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Removing",
     "translation": "",
     "context": "general settings section label",
@@ -6125,7 +6363,7 @@
     "comment": ""
   },
   {
-    "term": "Replace your layout?",
+    "term": "Replace the layout?",
     "translation": "",
     "context": "layout import confirmation title",
     "reference": "",
@@ -6338,13 +6576,6 @@
     "term": "Resets now playing, pages, rows and menus, home and navigation. Custom pages are kept.",
     "translation": "",
     "context": "reset all customization confirmation",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Resets start view, style and surfaces.",
-    "translation": "",
-    "context": "now playing reset description",
     "reference": "",
     "comment": ""
   },
@@ -6608,13 +6839,6 @@
     "comment": ""
   },
   {
-    "term": "Search is in the navigation while title bars are off.",
-    "translation": "",
-    "context": "why the header search setting is off",
-    "reference": "",
-    "comment": ""
-  },
-  {
     "term": "Search playlists",
     "translation": "",
     "context": "Playlists page search field",
@@ -6671,6 +6895,13 @@
     "comment": ""
   },
   {
+    "term": "Seek 5 seconds",
+    "translation": "",
+    "context": "fixed keyboard shortcut",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Seekbar",
     "translation": "",
     "context": "bar setting",
@@ -6720,6 +6951,20 @@
     "comment": ""
   },
   {
+    "term": "Sends artist names to %1 for images and biographies.",
+    "translation": "",
+    "context": "general setting description, %1 lists online services",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Sends title, artist, album and length to the providers below.",
+    "translation": "",
+    "context": "lyrics master setting description",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Sent automatically when the connection is restored.",
     "translation": "",
     "context": "scrobbling queue state description",
@@ -6737,6 +6982,13 @@
     "term": "Server address",
     "translation": "",
     "context": "add server dialog field",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Server library",
+    "translation": "",
+    "context": "lyrics provider row for a server library's own lyrics",
     "reference": "",
     "comment": ""
   },
@@ -6762,7 +7014,7 @@
     "comment": ""
   },
   {
-    "term": "Set a floating rule for the app id %1 in your compositor.",
+    "term": "Set a floating rule for the app id %1 in the compositor.",
     "translation": "",
     "context": "open floating note for compositors without known rules",
     "reference": "",
@@ -6778,7 +7030,7 @@
   {
     "term": "Settings",
     "translation": "",
-    "context": "the settings window",
+    "context": "fixed keyboard shortcut | the settings window",
     "reference": "",
     "comment": ""
   },
@@ -6832,6 +7084,20 @@
     "comment": ""
   },
   {
+    "term": "Show label",
+    "translation": "",
+    "context": "element option: Play or Pause written beside the play button's icon",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Show labels",
+    "translation": "",
+    "context": "rail menu button",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Show less",
     "translation": "",
     "context": "collapses an artist's biography",
@@ -6874,6 +7140,13 @@
     "comment": ""
   },
   {
+    "term": "Shown when sorted by name.",
+    "translation": "",
+    "context": "letter index setting description",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Shown while title bars are off",
     "translation": "",
     "context": "why the Search navigation entry can't be hidden",
@@ -6909,7 +7182,7 @@
     "comment": ""
   },
   {
-    "term": "Shows the playing track on your Discord profile.",
+    "term": "Shows the playing track on the Discord profile.",
     "translation": "",
     "context": "discord presence description",
     "reference": "",
@@ -6925,7 +7198,7 @@
   {
     "term": "Shuffle all",
     "translation": "",
-    "context": "tracks page action",
+    "context": "speed dial tile that shuffles the whole library | tracks page action",
     "reference": "",
     "comment": ""
   },
@@ -6947,6 +7220,13 @@
     "term": "Shuffle library",
     "translation": "",
     "context": "button that plays a whole library in random order",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Side by side",
+    "translation": "",
+    "context": "album page layout option",
     "reference": "",
     "comment": ""
   },
@@ -7189,6 +7469,13 @@
     "comment": ""
   },
   {
+    "term": "Sort by: %1",
+    "translation": "",
+    "context": "track list sort button, %1 is the sort key",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Sorted ascending",
     "translation": "",
     "context": "State of a sortable column header",
@@ -7252,9 +7539,23 @@
     "comment": ""
   },
   {
+    "term": "Speed dial",
+    "translation": "",
+    "context": "home shelf of shuffle and pinned entries",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Square",
     "translation": "",
     "context": "artwork shape option",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Stacked",
+    "translation": "",
+    "context": "album page layout option",
     "reference": "",
     "comment": ""
   },
@@ -7290,6 +7591,13 @@
     "term": "Starts with",
     "translation": "",
     "context": "filter rule condition",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Statistics",
+    "translation": "",
+    "context": "navigation destination: plays per day, top artists and genres",
     "reference": "",
     "comment": ""
   },
@@ -7346,13 +7654,6 @@
     "term": "Streams from a %1 server",
     "translation": "",
     "context": "library badge tooltip, %1 is the server kind",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Streams from a server",
-    "translation": "",
-    "context": "track row cloud icon",
     "reference": "",
     "comment": ""
   },
@@ -7623,13 +7924,6 @@
     "comment": ""
   },
   {
-    "term": "The folders are removed from Dux Player. No files are deleted.",
-    "translation": "",
-    "context": "remove local library confirmation",
-    "reference": "",
-    "comment": ""
-  },
-  {
     "term": "The list",
     "translation": "",
     "context": "custom page option: a click plays the whole list from the track",
@@ -7826,6 +8120,13 @@
     "comment": ""
   },
   {
+    "term": "Tonal spot",
+    "translation": "",
+    "context": "palette style option",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Too many folders to watch (fs.inotify.max_user_watches); some changes show only after a rescan",
     "translation": "",
     "context": "library notice",
@@ -7833,7 +8134,14 @@
     "comment": ""
   },
   {
-    "term": "Top bar in full view",
+    "term": "Top artists",
+    "translation": "",
+    "context": "statistics card: the most played artists",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Top bar",
     "translation": "",
     "context": "now playing setting",
     "reference": "",
@@ -7843,6 +8151,13 @@
     "term": "Top row",
     "translation": "",
     "context": "now playing zone",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Total plays",
+    "translation": "",
+    "context": "statistics: label under the number of plays in the range",
     "reference": "",
     "comment": ""
   },
@@ -7973,9 +8288,37 @@
     "comment": ""
   },
   {
+    "term": "Turn off Reduce motion first.",
+    "translation": "",
+    "context": "why the ripple effects setting is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Turn on an account on the Scrobbling page first.",
     "translation": "",
     "context": "why a library's scrobbling setting is unavailable",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Turn on crossfade or silence skipping first.",
+    "translation": "",
+    "context": "why keep albums gapless is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Turn on lyrics first.",
+    "translation": "",
+    "context": "why the lyrics and queue tabs setting is off",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Turn on title bars first.",
+    "translation": "",
+    "context": "why the full view top bar setting is off | why the header search setting is off",
     "reference": "",
     "comment": ""
   },
@@ -8064,6 +8407,13 @@
     "comment": ""
   },
   {
+    "term": "Use a custom API key",
+    "translation": "",
+    "context": "Last.fm sign-in action",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Use built-in key",
     "translation": "",
     "context": "Last.fm sign-in action",
@@ -8081,13 +8431,6 @@
     "term": "Use the system default output at startup",
     "translation": "",
     "context": "playback device setting",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Use your own API key",
-    "translation": "",
-    "context": "Last.fm sign-in action",
     "reference": "",
     "comment": ""
   },
@@ -8127,6 +8470,13 @@
     "comment": ""
   },
   {
+    "term": "Uses the folder name",
+    "translation": "",
+    "context": "library dialog name placeholder for a local library",
+    "reference": "",
+    "comment": ""
+  },
+  {
     "term": "Uses the server address",
     "translation": "",
     "context": "library dialog name placeholder for a server",
@@ -8158,6 +8508,13 @@
     "term": "Version, license and credits",
     "translation": "",
     "context": "settings sidebar tab hint",
+    "reference": "",
+    "comment": ""
+  },
+  {
+    "term": "Vibrant",
+    "translation": "",
+    "context": "palette style option",
     "reference": "",
     "comment": ""
   },
@@ -8326,13 +8683,6 @@
     "term": "Yesterday",
     "translation": "",
     "context": "history day header",
-    "reference": "",
-    "comment": ""
-  },
-  {
-    "term": "Your server",
-    "translation": "",
-    "context": "lyrics provider row for a server library's own lyrics",
     "reference": "",
     "comment": ""
   },

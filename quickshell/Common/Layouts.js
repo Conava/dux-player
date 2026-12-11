@@ -17,7 +17,8 @@ const placements = ["auto", "keep", "overflow"];
 const starts = ["bar", "side", "full"];
 const styles = ["bento", "m3e"];
 const openPanes = ["last", "lyrics", "queue", "cover"];
-const playerLooks = ["card", "attached"];
+const playerLooks = ["card", "attached", "floating"];
+const backgrounds = ["plain", "blur"];
 const paneLooks = ["player", "card", "attached"];
 const paneTypes = ["cover", "lyrics", "queue"];
 
@@ -37,7 +38,7 @@ function dict(o) {
     return Object.assign(Object.create(null), o);
 }
 
-const shelfTypes = ["search", "continue", "favoriteTracks", "playlists", "recentTracks", "mostPlayed", "recentlyPlayed", "recentlyAdded", "randomAlbums", "favoriteAlbums", "playlist", "genre", "library", "view", "artist"];
+const shelfTypes = ["search", "continue", "favoriteTracks", "playlists", "recentTracks", "mostPlayed", "recentlyPlayed", "recentlyAdded", "randomAlbums", "favoriteAlbums", "speedDial", "genreChips", "playlist", "genre", "library", "view", "artist"];
 
 function zone(id, kind, overflows) {
     return {
@@ -53,7 +54,7 @@ const belowSeek = zone("seekBelow", "line", true);
 // In the order they show. kind: "row" | "line" (a row of its own, the width of the surface) | "column" | "seek"
 // (the seekbar line, a row) | "cover" | "panes" | "shelves"
 const surfaceZones = dict({
-    "bar": [zone("left", "row"), aboveSeek, zone("seek", "seek"), belowSeek, zone("controls", "row"), zone("right", "row", true)],
+    "bar": [zone("across", "line", true), zone("left", "row"), aboveSeek, zone("seek", "seek"), belowSeek, zone("controls", "row"), zone("right", "row", true)],
     "side": [zone("panes", "panes"), zone("cover", "cover"), zone("title", "column"), aboveSeek, zone("seek", "seek"), belowSeek, zone("controls", "row", true), zone("top", "row", true), zone("bottom", "row", true)],
     "fullBento": [zone("cover", "cover"), zone("header", "row"), zone("title", "column"), zone("top", "row", true), aboveSeek, zone("seek", "seek"), belowSeek, zone("controls", "row", true), zone("bottom", "row", true)],
     "fullM3e": [zone("header", "row"), zone("buttons", "row", true), zone("cover", "cover"), zone("title", "column"), aboveSeek, zone("seek", "seek"), belowSeek, zone("controls", "row", true), zone("end", "row", true)],
@@ -62,7 +63,7 @@ const surfaceZones = dict({
 const surfaceIds = ["bar", "side", "fullBento", "fullM3e", "home"];
 const nowPlayingSurfaces = ["bar", "side", "fullBento", "fullM3e"];
 // the order the side panel reads the bar in, which decides the order of what it takes from it
-const barReadOrder = ["left", "controls", "seekAbove", "seek", "seekBelow", "right"];
+const barReadOrder = ["across", "left", "controls", "seekAbove", "seek", "seekBelow", "right"];
 
 // Row and menu actions per media type. trailing: what End of row offers; menu: every action of the ⋮ menu
 // (On hover offers the same, except keepTrack: its label depends on a lookup the hover buttons don't make)
@@ -104,7 +105,7 @@ const itemCatalog = dict({
     },
     "queue": {
         "trailing": ["addedByYou", "duration", "addToPlaylist", "remove", "more"],
-        "menu": ["playAfter", "stopAfter", "playNext", "addToQueue", "addToPlaylist", "favorite", "goToAlbum", "goToArtist", "details", "keepTrack", "removeFromQueue"],
+        "menu": ["playAfter", "stopAfter", "addToQueue", "addToPlaylist", "favorite", "goToAlbum", "goToArtist", "details", "keepTrack", "removeFromQueue"],
         "trailingDefault": ["addedByYou", "remove", "more"],
         "hoverDefault": [],
         "menuDefault": ["playAfter", "stopAfter", "addToPlaylist", "favorite", "divider", "goToAlbum", "goToArtist", "details", "keepTrack", "divider", "removeFromQueue"]
@@ -198,7 +199,7 @@ const kinds = dict({
         "type": "tracks",
         "multi": true,
         "defaults": {
-            "lines": [],
+            "lines": ["artist"],
             "group": "disc"
         }
     },
@@ -435,6 +436,13 @@ function optionSchema(id, type, zoneId) {
         return {
             "favorite": titleFavorite
         };
+    if (type === "playPause")
+        return {
+            "label": {
+                "values": [true, false],
+                "default": false
+            }
+        };
     if (type === "text")
         return {
             "template": {
@@ -510,6 +518,7 @@ function defaultSurface(id) {
     case "bar":
         return {
             "zones": {
+                "across": [],
                 "left": insts(["cover", heartTitle(), "artists", hiddenInst("album"), hiddenInst("libraryBadge"), "castTarget"]),
                 "seekAbove": [],
                 "seek": insts(seek),
@@ -666,12 +675,30 @@ function cleanSurface(id, stored) {
     return out;
 }
 
+// actions a type had once; a stored layout loses them when read. The queue's playNext added a copy of the entry
+// and read the same as playAfter, which moves it.
+const retiredActions = dict({
+    "queue": ["playNext"]
+});
+
+function withoutRetired(type, zones) {
+    const retired = retiredActions[type];
+    if (!retired)
+        return zones;
+    const out = Object.assign({}, zones);
+    for (const z of Object.keys(out)) {
+        if (Array.isArray(out[z]))
+            out[z] = out[z].filter(x => !(isObject(x) && retired.indexOf(x.type) >= 0));
+    }
+    return out;
+}
+
 function cleanItem(type, stored) {
     const defaults = defaultItem(type);
     if (!defaults)
         return null;
     const given = isObject(stored) ? stored : {};
-    const storedZones = isObject(given.zones) ? given.zones : {};
+    const storedZones = withoutRetired(type, isObject(given.zones) ? given.zones : {});
     const same = given.contextSameAsMenu !== false;
     const seen = [];
     const out = {
@@ -694,7 +721,10 @@ function cleanNowPlaying(stored) {
         "sideStyle": styles.indexOf(given.sideStyle) >= 0 ? given.sideStyle : style,
         "openPane": openPanes.indexOf(given.openPane) >= 0 ? given.openPane : "last",
         "playerLook": playerLooks.indexOf(given.playerLook) >= 0 ? given.playerLook : "card",
-        "paneLook": paneLooks.indexOf(given.paneLook) >= 0 ? given.paneLook : "player"
+        "paneLook": paneLooks.indexOf(given.paneLook) >= 0 ? given.paneLook : "player",
+        "background": backgrounds.indexOf(given.background) >= 0 ? given.background : "plain",
+        "paneTabs": given.paneTabs !== false,
+        "queueHeader": given.queueHeader !== false
     };
 }
 
@@ -859,6 +889,15 @@ function columnSort(o, line) {
     return typeof sort === "string" && !(isCustomLine(sort) && (o.lines ?? []).indexOf(sort) < 0) ? sort : line;
 }
 
+// the keys the sort menu of a list without a header offers, once each: the number column's, the custom columns,
+// then the built-in ones with the title column's own sort; the current key stays listed
+function sortKeys(o, orderKey, builtin, current) {
+    const keys = (orderKey !== "" ? [orderKey] : []).concat((o.lines ?? []).filter(isCustomLine).map(line => columnSort(o, line)), builtin.map(key => key === "title" ? columnSort(o, "title") : key));
+    if (current !== "")
+        keys.push(current);
+    return keys.filter((key, i) => keys.indexOf(key) === i);
+}
+
 function columnSize(o, line) {
     return o.lineOptions?.[line]?.size ?? 1;
 }
@@ -962,6 +1001,7 @@ function cleanListOptions(kind, stored) {
         case "descending":
         case "shuffleButton":
         case "ranked":
+        case "collectionTiles":
             if (typeof v === "boolean")
                 out[key] = v;
             break;
@@ -1407,7 +1447,10 @@ function setNowPlaying(stored, patch) {
         "sideStyle": styles,
         "openPane": openPanes,
         "playerLook": playerLooks,
-        "paneLook": paneLooks
+        "paneLook": paneLooks,
+        "background": backgrounds,
+        "paneTabs": [true, false],
+        "queueHeader": [true, false]
     };
     for (const key of Object.keys(allowed)) {
         if (allowed[key].indexOf(given[key]) >= 0)

@@ -4,6 +4,7 @@ import QtQuick
 import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
+import qs.Widgets
 
 DFlickable {
     id: root
@@ -11,11 +12,9 @@ DFlickable {
     readonly property PageScroll _scroll: PageScroll {
         view: root
     }
-    contentHeight: column.height + PlayerMetrics.pagePadding
+    contentHeight: column.height + PlayerMetrics.pagePadding + Router.pageEndInset
     contentWidth: width
     clip: true
-    // a square edge fade would paint over the pane's rounded corners
-    fadeSideInset: PlayerMetrics.paneRadius
 
     Column {
         id: column

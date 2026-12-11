@@ -12,7 +12,7 @@ expect() {
 keys() {
     for ((i = 0; i < ${#1}; i++)); do
         wtype "${1:i:1}"
-        sleep 0.7
+        settle 0.7 150
     done
 }
 stored_rule() {
@@ -35,11 +35,11 @@ for page in tracks:998,468 albums:998,534; do
     at=${page##*:}
     go "$name"
     ui pageOptions "$name" '{"rules":{"match":"all","list":[{"field":"title","op":"startsWith"}]}}'
-    sleep 1
+    settle 1
     ui edit "$name"
-    sleep 3
+    settle 3
     click "${at%,*}" "${at#*,}"
-    sleep 1
+    settle 1
     if [ "$name" = tracks ]; then
         want="Track 2xy"
         keys "$want"
@@ -47,22 +47,22 @@ for page in tracks:998,468 albums:998,534; do
         want=Te
         keys x
         wtype -k BackSpace
-        sleep 0.7
+        settle 0.7 150
         keys "$want"
     fi
     sleep 1
     shot "typing-$name"
     wtype -k Escape
-    sleep 2
+    settle 2
     expect "rule on $name" "$(stored_rule "$name")" "$want"
     sleep 1
     ui pageOptions "$name" '{"rules":{"match":"all","list":[]}}'
-    sleep 1
+    settle 1
 done
 
 go tracks
 ui focusSearch
-sleep 1
+settle 1
 keys "Track 2xy"
 sleep 1
 shot typing-search

@@ -14,6 +14,19 @@ Singleton {
     readonly property real paneRadius: Theme.cornerRadiusL
     // M3 fade through: the incoming page grows from this scale
     readonly property real pageEnterScale: 0.92
+    // the scale a page settles from when entered by Back or Forward
+    readonly property real pageBackScale: 1.04
+    // ms after the first page shows before the navigation entries' pages are built ahead
+    readonly property int prebuildDelay: 1500
+    // list rows enter staggered by this step, up to the cap, and rise by listRise
+    readonly property real listStaggerStep: Theme.currentAnimationBaseDuration * 0.1
+    readonly property real listStaggerMax: Theme.currentAnimationBaseDuration * 1.28
+    readonly property real listRise: Theme.spacingM
+    // the cover's push in when a new one arrives
+    readonly property real handoffScalePush: 0.05
+    readonly property real popScale: 1.2
+    readonly property real shakeDistance: Theme.spacingS
+    readonly property int shakeCycles: 3
     // the full view's morph, as shares of its time: the pages are gone by the first, the view starts fading in at
     // the second, after them so it never shows over the pages
     readonly property real morphPagesFade: 0.3
@@ -34,10 +47,23 @@ Singleton {
     // a tile's play button at tile sizes Medium and Large, between the S and M button heights
     readonly property real tilePlayButtonSize: (Theme.buttonHeightS + Theme.buttonHeightM) / 2
     readonly property real shelfArtSize: 152
+    // M3 title-large
+    readonly property int shelfTitleSize: Math.round(Theme.fontScale * 22)
+    // the page header's cover tint: its opacity at the top, fading to nothing over this height
+    readonly property real pageTintAlpha: 0.32
+    readonly property real pageTintHeight: 360
+    // Side by side applies to pages at least this wide; the cover card takes this share beside the tracks
+    readonly property real albumSideBySideMinWidth: 960
+    readonly property real albumPaneRatio: 1 / 2.7
+    // the card stops growing here, so a very wide window gives the extra to the track list
+    readonly property real albumPaneMaxWidth: 480
+    readonly property real speedDialMinTileWidth: 192
     readonly property int shelfLimit: 12
     // a Home list shelf set to Auto columns splits into columns at least this wide
     readonly property int listColumnMinWidth: 480
     readonly property real detailArtSize: 232
+    // the card form's cover shrinks to this before the card scrolls
+    readonly property real detailCardMinArtSize: 120
     // an artist's biography before "Show more"
     readonly property int biographyLines: 4
     readonly property real rowArtSize: Theme.avatarSize + Theme.spacingXS
@@ -102,7 +128,6 @@ Singleton {
             "GRAD": 100
         })
     readonly property real mediaPlayWidthRatio: 2
-    readonly property real mediaTransportPressScale: 1.15
     readonly property real mediaDeviceNameWidthRatio: 0.42
     readonly property real mediaTextScrollSpeed: 40
     readonly property int mediaTextScrollStep: 30
@@ -122,6 +147,8 @@ Singleton {
     readonly property real columnNumberWidth: Theme.iconButtonSize
     readonly property real columnTimeWidth: Theme.buttonMinWidth + Theme.spacingXL
     readonly property real columnLibraryWidth: 140
+    // the most of a narrow row's title line the sort value takes
+    readonly property real sortValueShare: 0.4
     // a track row narrower than this drops favorite, rating, library, cloud and duration from its end: they would leave the title under 170
     readonly property real fullRowWidth: 480
     readonly property real columnGenreWidth: 120
@@ -160,8 +187,8 @@ Singleton {
     // a clock that steps back less than this (s) right after the centre advanced keeps the new row
     readonly property real lyricsFollowBackstepSlack: 1.5
     // the list scrolls on a critically damped spring that settles in about ten time constants
-    readonly property int lyricsScrollDuration: 1000
-    readonly property real lyricsScrollRate: 10000 / lyricsScrollDuration
+    readonly property real lyricsScrollDuration: Theme.currentAnimationBaseDuration * 4
+    readonly property real lyricsScrollRate: 10000 / Math.max(1, lyricsScrollDuration)
     readonly property real lyricsScrollStiffness: lyricsScrollRate * lyricsScrollRate
     readonly property real lyricsScrollDamping: 2 * lyricsScrollRate
     // the spring stops this close to the line and lands on it
@@ -218,4 +245,20 @@ Singleton {
     // seconds a position report may move the clock before the lyrics schedule their next line again
     readonly property real lyricsResyncDrift: 0.15
     readonly property int snackbarDuration: 4000
+    // the floating player's pill: the cover inside a progress ring, then title and controls
+    readonly property real floatingHeight: Theme.buttonHeightM + Theme.spacingS
+    readonly property real floatingMaxWidth: 640
+    // gap below and beside the pill
+    readonly property real floatingMargin: Theme.spacingL
+    readonly property real floatingRingSize: Theme.buttonHeightM
+    readonly property real floatingRingWidth: 3
+    readonly property real floatingArtSize: floatingRingSize - Theme.spacingS
+    // the blurred cover behind the full view: decode size, MultiEffect blurMax and the surface scrim's opacity, which
+    // rises from the first to the second as the cover's lightness departs from the surface's (text reads on the surface)
+    readonly property int fullBlurSourceSize: 128
+    readonly property int fullBlurMax: 64
+    readonly property real fullBlurScrimAlpha: 0.45
+    // blur of one step for a lyric line away from the current one, as a share of lyricsBlurMax (1.5 px of 32)
+    readonly property int lyricsBlurMax: 32
+    readonly property real lyricsBlurStep: 1.5 / lyricsBlurMax
 }

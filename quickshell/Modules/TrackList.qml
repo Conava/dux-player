@@ -8,6 +8,7 @@ import qs.DCommon.Widgets
 import qs.Widgets
 import "../Common/Layouts.js" as Layouts
 import "../Common/ColumnDrag.js" as ColumnDrag
+import "../Services/Catalog.js" as Catalog
 
 // The track list every view shares: rows, multi-select with a selection bar, drag to queue or playlist,
 // per-track menu, and on wide windows sortable columns.
@@ -48,12 +49,28 @@ Item {
     property bool ranked: false
     // a click plays that track alone, not the list from there
     property bool playsOne: false
-    property real bottomInset: 0
+    property real bottomInset: Router.pageEndInset
+    // room kept free at the row end (a letter index); the header slot keeps the full width
+    property real endInset: 0
 
     property var selectedIndexes: []
     property int anchorIndex: -1
 
     readonly property bool columns: sortable && layout === "list" && width >= PlayerMetrics.compactBreakpoint
+    // a row of an unreachable server gives every row of the columns the cloud slot's width
+    readonly property bool anyServerDown: {
+        if (!columns)
+            return false;
+        const seen = {};
+        for (const t of tracks) {
+            const lib = t?.library ?? "";
+            if (seen[lib] === undefined)
+                seen[lib] = PlayerService.isRemote(lib) && PlayerService.library(lib)?.available === false;
+            if (seen[lib])
+                return true;
+        }
+        return false;
+    }
     // widths of the columns being dragged, by line; only written to the settings on release
     property var draft: ({})
     readonly property var columnOptions: ({
@@ -73,7 +90,7 @@ Item {
     // The width the title and the fill columns share: the row less everything of fixed width. The layout's own
     // stretch factors don't split it by weight, so each fill column gets its pixels here and the title takes the rest.
     property real endWidth: 0
-    readonly property real fillTotal: view.width - Theme.spacingL - (orderKey === "" && showArt ? PlayerMetrics.rowArtSize : PlayerMetrics.columnNumberWidth) - Theme.spacingS - endWidth - Theme.spacingM * (baseColumns.length + 2) - baseColumns.reduce((n, c) => n + (c.width ?? 0), 0)
+    readonly property real fillTotal: view.width - endInset - Theme.spacingL - (orderKey === "" && showArt ? PlayerMetrics.rowArtSize : PlayerMetrics.columnNumberWidth) - Theme.spacingS - endWidth - Theme.spacingM * (baseColumns.length + 2) - baseColumns.reduce((n, c) => n + (c.width ?? 0), 0)
     readonly property real weightTotal: baseColumns.reduce((n, c) => n + (c.fill ?? 0), titleWeight)
     // pixels per unit of weight; the title never goes under its minimum
     readonly property real pixelsPerWeight: Math.max(fillTotal, PlayerMetrics.columnTitleMinWidth * weightTotal / titleWeight) / weightTotal
@@ -86,6 +103,12 @@ Item {
     readonly property string titleSort: Layouts.columnSort(columnOptions, "title")
     // the sort has no header cell (Plays, Last played, ...), so it gets one of its own to show and flip it
     readonly property bool sortHidden: columns && sortKey !== "" && sortKey !== titleSort && sortKey !== "duration" && sortKey !== orderKey && !columnList.some(c => c.sort === sortKey)
+    // without the header (narrow window, compact layout) the page's TrackSortButton changes the sort
+    readonly property bool sortMenu: sortable && !columns && tracks.length > 0
+    readonly property var sortEntries: Layouts.sortKeys(columnOptions, orderKey, UiConfig.sortChoices("tracks"), sortKey).map(key => ({
+                "key": key,
+                "label": UiConfig.sortLabel(key === titleSort ? "title" : key, sizedLineOptions)
+            }))
     readonly property var selectedSet: {
         const set = {};
         for (const i of selectedIndexes)
@@ -101,12 +124,41 @@ Item {
             "title": ""
         })
     readonly property alias view: list
+    // what the rows show; it follows `tracks` once an edit has reached the rows, so a removed row keeps its track
+    property var shownTracks: []
+    // an in-place edit (tracks removed, added or moved) is being applied; only those animate, never a new list
+    property bool rowEdit: false
+    // the rows come a frame after the list, so a page's first frame builds only its header
+    property bool rowsReady: false
 
     signal sortRequested(string key)
     // a drag or reset changed these columns' widths: line key to the stored size (1 is Medium)
     signal columnsResized(var sizes)
     // scrolled to the last row, for lists that load more on demand
     signal endReached
+
+    // A removal, insertion or move within the shown list goes to the rows as that edit, so they slide; anything else,
+    // or a list that starts or ends empty, replaces the rows at once.
+    function applyTracks() {
+        const edit = rowsReady && shownTracks.length > 0 && tracks.length > 0 ? Catalog.diff(shownTracks.map(t => CatalogService.key(t)), tracks.map(t => CatalogService.key(t))) : null;
+        if (!edit || !(edit.move || edit.remove === 0 || edit.insert.length === 0)) {
+            shownTracks = tracks;
+            return;
+        }
+        rowEdit = true;
+        if (edit.move)
+            rowModel.move(edit.move[0], edit.move[1], 1);
+        else if (edit.remove > 0)
+            rowModel.remove(edit.at, edit.remove);
+        else
+            rowModel.insert(edit.at, edit.insert.map(() => ({
+                        "group": ""
+                    })));
+        shownTracks = tracks;
+        // the view starts its transitions while laying out, so the edit flag has to hold until then
+        list.forceLayout();
+        rowEdit = false;
+    }
 
     function positionsOf(indexes) {
         return indexes.map(i => root.tracks[i]?.position ?? i);
@@ -127,6 +179,11 @@ Item {
         if (Object.keys(sizes).length > 0)
             columnsResized(sizes);
         draft = {};
+    }
+
+    // scrolls so that row `index` is at the top of the view
+    function positionAt(index) {
+        list.positionViewAtIndex(index, ListView.Beginning);
     }
 
     function clearSelection() {
@@ -159,6 +216,16 @@ Item {
     // a reloaded list keeps the selection; a different one (other length or ends) clears it
     readonly property string signature: tracks.length === 0 ? "" : tracks.length + "|" + CatalogService.key(tracks[0]) + "|" + CatalogService.key(tracks[tracks.length - 1])
     onSignatureChanged: clearSelection()
+    onTracksChanged: applyTracks()
+    Component.onCompleted: applyTracks()
+
+    FrameAnimation {
+        running: !root.rowsReady
+        onTriggered: {
+            if (currentFrame >= 2)
+                root.rowsReady = true;
+        }
+    }
 
     Shortcut {
         sequence: StandardKey.SelectAll
@@ -171,13 +238,6 @@ Item {
         owner: root
         active: root.selecting
         onEscaped: root.clearSelection()
-    }
-
-    // the header's row end mirrors the rows' (same hover buttons and slots)
-    TrackMenu {
-        id: headerActions
-        tracks: root.tracks.length > 0 ? [root.tracks[0]] : []
-        playlistId: root.playlistId
     }
 
     component SortCell: DSortHeaderCell {
@@ -241,12 +301,26 @@ Item {
         clip: true
         reuseItems: true
         spacing: Theme.groupedListGap
-        bottomMargin: PlayerMetrics.pagePadding + root.bottomInset + (root.selecting ? selectionBar.height + Theme.spacingL : 0)
+        bottomMargin: PlayerMetrics.pagePadding + (root.selecting ? selectionBar.height + Theme.spacingL : 0)
         // not the array: Qt copies an array model item by item (a quarter second at 100k tracks), and a re-sorted
         // list of the same length keeps its rows
         model: RowModel {
-            rows: root.tracks.length
-            groups: root.sectionNames.length > 0 ? root.sectionNames : root.sectionProperty === "" ? [] : root.tracks.map(t => String(t[root.sectionProperty] ?? ""))
+            id: rowModel
+            rows: root.rowsReady ? root.shownTracks.length : 0
+            groups: root.sectionNames.length > 0 ? root.sectionNames : root.sectionProperty === "" ? [] : root.shownTracks.map(t => String(t[root.sectionProperty] ?? ""))
+        }
+        displaced: DListMotion.Displaced {
+            active: root.rowEdit
+        }
+        move: DListMotion.Move {
+            active: root.rowEdit
+        }
+        add: DListMotion.Add {
+            active: root.rowEdit
+            rise: PlayerMetrics.listRise
+        }
+        remove: DListMotion.Remove {
+            active: root.rowEdit
         }
         // unset, the view makes the first row current as rows arrive, and that row takes the focus
         currentIndex: -1
@@ -257,9 +331,19 @@ Item {
             if (atYEnd && count > 0)
                 root.endReached();
         }
-        footer: Loader {
+        // a footer, not bottomMargin: the view's wheel stops at the content's end and never reaches a margin
+        footer: Column {
             width: list.width
-            sourceComponent: root.footer
+
+            Loader {
+                width: parent.width
+                sourceComponent: root.footer
+            }
+
+            Item {
+                width: parent.width
+                height: root.bottomInset
+            }
         }
         header: Column {
             width: list.width
@@ -269,107 +353,13 @@ Item {
                 sourceComponent: root.header
             }
 
-            // mirrors TrackRow's wide layout
-            RowLayout {
-                id: header
-                width: parent?.width ?? 0
-                visible: root.columns && root.tracks.length > 0
-                spacing: Theme.spacingM
-
-                Binding {
-                    target: root
-                    property: "endWidth"
-                    value: headerEnd.implicitWidth
-                }
-
-                // the resizable columns, title first, as the drag math wants them
-                function lineAt(k) {
-                    return k === 0 ? "title" : root.columnList[k - 1].line;
-                }
-
-                function measure() {
-                    const cells = [titleCell].concat(root.columnList.map((_, i) => columnRepeater.itemAt(i)));
-                    return cells.map((cell, k) => {
-                        const line = lineAt(k);
-                        const spec = k === 0 ? null : root.columnList[k - 1];
-                        const size = Layouts.columnSize(root.columnOptions, line);
-                        return {
-                            "line": line,
-                            "fill": k === 0 || spec.weight !== undefined,
-                            "size": size,
-                            "base": (k === 0 ? root.titleWeight : spec.weight ?? spec.width) / size,
-                            "px": cell.width,
-                            "min": k === 0 ? PlayerMetrics.columnTitleMinWidth : 0
-                        };
-                    });
-                }
-
-                Item {
-                    visible: root.orderKey === ""
-                    Layout.leftMargin: Theme.spacingL
-                    Layout.preferredWidth: root.showArt ? PlayerMetrics.rowArtSize : PlayerMetrics.columnNumberWidth
-                }
-
-                SortCell {
-                    visible: root.orderKey !== ""
-                    Layout.leftMargin: Theme.spacingL - Theme.spacingS
-                    Layout.preferredWidth: PlayerMetrics.columnNumberWidth + Theme.spacingS
-                    label: I18n.tr("#", "track list column: the position in a playlist")
-                    key: root.orderKey
-                }
-
-                SortCell {
-                    id: titleCell
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: root.titleWeight
-                    Layout.minimumWidth: PlayerMetrics.columnTitleMinWidth
-                    label: UiConfig.sortLabel("title")
-                    key: root.titleSort
-
-                    ColumnHandle {
-                        strip: header
-                        visible: root.columnList.length > 0
-                        column: 0
-                    }
-                }
-
-                Repeater {
-                    id: columnRepeater
-                    // a count, so a drag that changes the widths keeps the cells (and the handle being dragged)
-                    model: root.columnList.length
-
-                    SortCell {
-                        required property int index
-                        readonly property var modelData: root.columnList[index] ?? ({})
-                        Layout.preferredWidth: modelData.width ?? 0
-                        label: modelData.label ?? ""
-                        key: modelData.sort ?? ""
-
-                        // the last column borders the length slot, which has no handle
-                        ColumnHandle {
-                            strip: header
-                            visible: parent.index < root.columnList.length - 1
-                            column: parent.index + 1
-                        }
-                    }
-                }
-
-                RowEnd {
-                    id: headerEnd
-                    Layout.rightMargin: Theme.spacingS
-                    actions: headerActions
-                    item: root.tracks[0] ?? null
-                    fixedLibrary: true
-                    timeWidth: root.timeWidth
-                    timeHeader: Component {
-                        SortCell {
-                            width: root.timeWidth
-                            label: UiConfig.sortLabel("duration")
-                            key: "duration"
-                            align: Text.AlignRight
-                        }
-                    }
-                }
+            // mirrors TrackRow's wide layout; built only with columns, and with the rows
+            Loader {
+                x: I18n.isRtl ? root.endInset : 0
+                width: (parent?.width ?? 0) - root.endInset
+                active: root.rowsReady && root.columns && root.tracks.length > 0
+                visible: active
+                sourceComponent: columnHeader
             }
 
             Item {
@@ -389,7 +379,124 @@ Item {
             // keeps the first row off the header
             Item {
                 width: 1
-                height: root.columns && root.tracks.length > 0 ? Theme.spacingXS : 0
+                height: root.rowsReady && root.columns && root.tracks.length > 0 ? Theme.spacingXS : 0
+            }
+        }
+
+        Component {
+            id: columnHeader
+
+            Item {
+                implicitHeight: header.implicitHeight
+
+                // the header's row end mirrors the rows' (same hover buttons and slots)
+                TrackMenu {
+                    id: headerActions
+                    tracks: root.tracks.length > 0 ? [root.tracks[0]] : []
+                    playlistId: root.playlistId
+                }
+
+                RowLayout {
+                    id: header
+                    width: parent.width
+                    spacing: Theme.spacingM
+
+                    Binding {
+                        target: root
+                        property: "endWidth"
+                        value: headerEnd.implicitWidth
+                    }
+
+                    // the resizable columns, title first, as the drag math wants them
+                    function lineAt(k) {
+                        return k === 0 ? "title" : root.columnList[k - 1].line;
+                    }
+
+                    function measure() {
+                        const cells = [titleCell].concat(root.columnList.map((_, i) => columnRepeater.itemAt(i)));
+                        return cells.map((cell, k) => {
+                            const line = lineAt(k);
+                            const spec = k === 0 ? null : root.columnList[k - 1];
+                            const size = Layouts.columnSize(root.columnOptions, line);
+                            return {
+                                "line": line,
+                                "fill": k === 0 || spec.weight !== undefined,
+                                "size": size,
+                                "base": (k === 0 ? root.titleWeight : spec.weight ?? spec.width) / size,
+                                "px": cell.width,
+                                "min": k === 0 ? PlayerMetrics.columnTitleMinWidth : 0
+                            };
+                        });
+                    }
+
+                    Item {
+                        visible: root.orderKey === ""
+                        Layout.leftMargin: Theme.spacingL
+                        Layout.preferredWidth: root.showArt ? PlayerMetrics.rowArtSize : PlayerMetrics.columnNumberWidth
+                    }
+
+                    SortCell {
+                        visible: root.orderKey !== ""
+                        Layout.leftMargin: Theme.spacingL - Theme.spacingS
+                        Layout.preferredWidth: PlayerMetrics.columnNumberWidth + Theme.spacingS
+                        label: I18n.tr("#", "track list column: the position in a playlist")
+                        key: root.orderKey
+                    }
+
+                    SortCell {
+                        id: titleCell
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: root.titleWeight
+                        Layout.minimumWidth: PlayerMetrics.columnTitleMinWidth
+                        label: UiConfig.sortLabel("title")
+                        key: root.titleSort
+
+                        ColumnHandle {
+                            strip: header
+                            visible: root.columnList.length > 0
+                            column: 0
+                        }
+                    }
+
+                    Repeater {
+                        id: columnRepeater
+                        // a count, so a drag that changes the widths keeps the cells (and the handle being dragged)
+                        model: root.columnList.length
+
+                        SortCell {
+                            required property int index
+                            readonly property var modelData: root.columnList[index] ?? ({})
+                            Layout.preferredWidth: modelData.width ?? 0
+                            label: modelData.label ?? ""
+                            key: modelData.sort ?? ""
+
+                            // the last column borders the length slot, which has no handle
+                            ColumnHandle {
+                                strip: header
+                                visible: parent.index < root.columnList.length - 1
+                                column: parent.index + 1
+                            }
+                        }
+                    }
+
+                    RowEnd {
+                        id: headerEnd
+                        Layout.rightMargin: Theme.spacingS
+                        actions: headerActions
+                        item: root.tracks[0] ?? null
+                        fixedLibrary: true
+                        reserveCloud: root.anyServerDown
+                        timeWidth: root.timeWidth
+                        timeHeader: Component {
+                            SortCell {
+                                width: root.timeWidth
+                                label: UiConfig.sortLabel("duration")
+                                key: "duration"
+                                align: Text.AlignRight
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -402,7 +509,8 @@ Item {
 
             StyledText {
                 required property string section
-                width: list.width
+                x: I18n.isRtl ? root.endInset : 0
+                width: list.width - root.endInset
                 topPadding: Theme.spacingL
                 bottomPadding: Theme.spacingS
                 text: section
@@ -413,18 +521,47 @@ Item {
         }
 
         delegate: TrackRow {
+            id: row
             required property int index
-            // a shorter list reaches the rows a moment before the count drops and the extra rows go
-            readonly property var modelData: root.tracks[index] ?? root.vanishing
+            readonly property var live: root.shownTracks[index]
+            // a removed row (index -1) keeps its track while it leaves; a shorter list reaches the rows a moment before
+            // the count drops and the extra rows go
+            property var held: root.vanishing
+            readonly property var modelData: live ?? held
+            onLiveChanged: {
+                if (live !== undefined)
+                    held = live;
+            }
+            // DListView hides removed rows, also while their remove transition runs
+            property bool leaving: false
+            ListView.onRemove: leaving = list.remove.enabled
+            // a row pooled after its remove transition would otherwise stay, transparent but clickable
+            ListView.onPooled: {
+                leaving = false;
+                visible = false;
+            }
+            // the remove transition left it at the end edge
+            ListView.onReused: x = Qt.binding(() => I18n.isRtl ? root.endInset : 0)
+            onVisibleChanged: {
+                if (leaving && !visible && opacity > 0)
+                    visible = true;
+            }
+            Component.onCompleted: {
+                if (!root.rowEdit)
+                    list.fadeIn(row, index);
+            }
             readonly property bool inSelection: root.selectedSet[index] === true
-            width: list.width
+            x: I18n.isRtl ? root.endInset : 0
+            width: list.width - root.endInset
             track: CatalogService.withMarks(modelData)
             number: root.ranked ? index + 1 : root.numbered ? (modelData.position !== undefined ? modelData.position + 1 : modelData.number ?? index + 1) : 0
             showArt: root.showArt
             columns: root.columns
+            reserveCloud: root.anyServerDown
             compact: root.layout === "compact"
             lines: root.lines
             lineOptions: root.lineOptions
+            sortKey: root.sortKey
             columnSpecs: root.columnList
             titleWeight: root.titleWeight
             timeWidth: root.timeWidth

@@ -1,7 +1,10 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
+import qs.Widgets
 
 DActionButton {
     id: root
@@ -18,7 +21,12 @@ DActionButton {
     property color activeColor: Theme.primary
     property color inactiveColor: Theme.onSurfaceVariant
 
-    iconName: "favorite"
+    readonly property string itemKey: (item?.library ?? "") + "/" + (item?.id ?? "")
+    property bool ready: false
+    property bool itemChanging: false
+
+    // while it pops, the heart is drawn by its own icon, so it can scale without scaling the button
+    iconName: pop.active ? "" : "favorite"
     iconFilled: favorite
     iconColor: favorite ? activeColor : inactiveColor
     opacity: blocker === "" ? 1 : Theme.disabledOpacity
@@ -39,5 +47,51 @@ DActionButton {
             return;
         }
         PlayerService.setFavorite(kind, item, !favorite);
+    }
+
+    Component.onCompleted: ready = true
+
+    // a favorite that arrives with another track doesn't pop
+    onItemKeyChanged: {
+        itemChanging = true;
+        Qt.callLater(() => itemChanging = false);
+    }
+
+    onFavoriteChanged: {
+        if (favorite && ready && !itemChanging && visible && Theme.animationsEnabled) {
+            pop.active = false;
+            pop.active = true;
+        }
+    }
+
+    // built only for a pop: every track row has a heart
+    Loader {
+        id: pop
+        anchors.centerIn: parent
+        active: false
+
+        sourceComponent: DIcon {
+            id: heart
+            name: "favorite"
+            size: root.iconSize
+            filled: true
+            color: root.enabled ? root.iconColor : Theme.onSurface_38
+
+            SequentialAnimation on scale {
+                onFinished: pop.active = false
+                NumberAnimation {
+                    to: PlayerMetrics.popScale
+                    duration: Theme.expressiveDurations.expressiveFastSpatial / 2
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.expressiveCurves.expressiveFastSpatial
+                }
+                NumberAnimation {
+                    to: 1
+                    duration: Theme.expressiveDurations.expressiveFastSpatial / 2
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.expressiveCurves.expressiveFastSpatial
+                }
+            }
+        }
     }
 }

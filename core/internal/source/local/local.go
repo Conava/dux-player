@@ -202,8 +202,6 @@ func (s *Source) looksGone(ctx context.Context, dir string) bool {
 	return s.store.HasTracksUnder(ctx, s.lib.ID, dir)
 }
 
-// index stores files, keeps the tracks under gone as missing, and drops the
-// rest of the rows it didn't see: in the whole library, or only below scope.
 // index stores files and drops what's gone below scope; d, when set, gets
 // the ids of the tracks it added, changed and removed.
 func (s *Source) index(ctx context.Context, files, gone, scope []string, progress func(done, total int), d *library.Delta) (source.ScanStats, error) {
@@ -274,6 +272,15 @@ func (s *Source) index(ctx context.Context, files, gone, scope []string, progres
 			}
 		}
 	}
+	if err := batch.Sweep(ctx, scope...); err != nil {
+		batch.Abort()
+		return stats, err
+	}
+	regrouped, err := s.regroup(ctx, batch)
+	if err != nil {
+		batch.Abort()
+		return stats, err
+	}
 	stats.Removed, err = batch.Finish(ctx, scope...)
 	if d != nil && err == nil {
 		for path := range stamps {
@@ -281,14 +288,46 @@ func (s *Source) index(ctx context.Context, files, gone, scope []string, progres
 				d.Removed = append(d.Removed, hashID(path))
 			}
 		}
+		for _, id := range regrouped {
+			if !slices.Contains(d.Added, id) && !slices.Contains(d.Changed, id) {
+				d.Changed = append(d.Changed, id)
+			}
+		}
 	}
 	if progress != nil {
 		progress(len(files), len(files))
 	}
 	if err == nil {
+		s.dropCovers(ctx, batch.ReplacedCovers())
 		s.startMeasuring()
 	}
 	return stats, err
+}
+
+// regroup groups the albums of every folder with a file added, changed or
+// removed since it was last grouped, and returns the tracks that changed
+// album.
+func (s *Source) regroup(ctx context.Context, batch *library.Batch) ([]string, error) {
+	dirs, err := batch.PendingFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var changed []string
+	for _, dir := range dirs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		tracks, err := batch.FolderTracks(ctx, dir)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := batch.RegroupFolder(ctx, dir, groupFolder(dir, tracks))
+		if err != nil {
+			return nil, fmt.Errorf("group the albums in %s: %w", dir, err)
+		}
+		changed = append(changed, ids...)
+	}
+	return changed, nil
 }
 
 // startMeasuring measures tracks in the background, one at a time, after
@@ -441,6 +480,21 @@ func (s *Source) findCover(path, albumID string) string {
 		return ""
 	}
 	return out
+}
+
+// dropCovers deletes the cached copies of covers no album uses any more.
+func (s *Source) dropCovers(ctx context.Context, covers []string) {
+	for _, c := range covers {
+		if filepath.Dir(c) != s.coverDir {
+			continue
+		}
+		if used, err := s.store.CoverInUse(ctx, s.lib.ID, c); err != nil || used {
+			continue
+		}
+		if err := os.Remove(c); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Debugf("library %s: remove cover %s: %v", s.lib.Name, c, err)
+		}
+	}
 }
 
 // Collect returns the audio files under root, sorted. Hidden files and

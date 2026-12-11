@@ -341,6 +341,9 @@ Singleton {
     readonly property real fixedRadius: StyleSource.fixedRadius
     readonly property bool pillControls: !StyleSource.classicShape
     readonly property bool shapeMorph: !StyleSource.classicShape
+    readonly property bool classicStyle: StyleSource.classicShape
+    // A pressed button never moves or resizes its neighbours
+    readonly property bool buttonPressExpand: false
     readonly property real cornerRadius: cornerRadiusM
     readonly property real cornerRadiusXXS: Shape.radius("xxs", shapeScale)
     readonly property real cornerRadiusXS: Shape.radius("xs", shapeScale)
@@ -410,6 +413,7 @@ Singleton {
     readonly property real switchThumbPressed: 28
     readonly property real sliderStopSize: 4
     readonly property real sliderTrackMinAlpha: 0.4
+    readonly property real selectedLayerMinAlpha: 0.4
     readonly property real sliderTickSize: 3
     readonly property real menuItemHeight: 40
     readonly property real outlineWidth: 1
@@ -448,6 +452,8 @@ Singleton {
     readonly property real popupEnterScale: 1
     readonly property real pendingOpacity: 0.6
     readonly property real spinnerStrokeWidth: 2
+    readonly property real linearProgressThickness: 4
+    readonly property real linearProgressGapSize: 4
     readonly property real tabMinWidth: 64
     readonly property real tabIndicatorHeight: 3
     readonly property real tabIndicatorMinWidth: 24
@@ -541,13 +547,15 @@ Singleton {
         return withAlpha(blended, Math.max(0.3, blended.a));
     }
 
-    readonly property int currentAnimationBaseDuration: StyleSource.animationDuration
-    readonly property int currentAnimationSpeed: currentAnimationBaseDuration > 0 ? Style.AnimationSpeed.Custom : Style.AnimationSpeed.None
-    readonly property int shorterDuration: Math.round(currentAnimationBaseDuration * 0.2)
-    readonly property int shortDuration: Math.round(currentAnimationBaseDuration * 0.3)
-    readonly property int mediumDuration: Math.round(currentAnimationBaseDuration * 0.6)
-    readonly property int standardEasing: Easing.OutCubic
-    readonly property int emphasizedEasing: Easing.OutQuart
+    // Shared widgets scale their spec durations by motionScale (spec timings are for a base of 500 ms) and check
+    // reduceMotion only, so an animation speed of zero counts as reduced motion.
+    readonly property bool reduceMotion: StyleSource.reduceMotion || StyleSource.animationDuration <= 0
+    readonly property bool motionOff: reduceMotion
+    readonly property int currentAnimationBaseDuration: motionOff ? 0 : StyleSource.animationDuration
+    readonly property real motionScale: currentAnimationBaseDuration / 500
+    readonly property int shorterDuration: Math.round(100 * motionScale)
+    readonly property int shortDuration: Math.round(150 * motionScale)
+    readonly property int mediumDuration: Math.round(300 * motionScale)
     readonly property bool elevationEnabled: StyleSource.elevationEnabled
     readonly property string elevationLightDirection: "top"
 
@@ -567,16 +575,20 @@ Singleton {
     readonly property int zDrag: 40
 
     readonly property var springSpecs: ({
-            "expressive": [560, 37],
             "fast": [220, 23],
-            "default": [300, 24]
+            "default": [300, 24],
+            "fastSpatial": [800, 33.9],
+            "defaultSpatial": [380, 31.2],
+            "slowSpatial": [200, 22.6],
+            "fastEffects": [3800, 123.3],
+            "defaultEffects": [1600, 80],
+            "slowEffects": [800, 56.6]
         })
     readonly property var springDampingScales: [1.22, 1.0, 0.82]
-    readonly property bool springMotionDisabled: currentAnimationBaseDuration <= 0
-    readonly property bool reduceMotion: StyleSource.reduceMotion
-    readonly property bool animationsEnabled: !reduceMotion && currentAnimationBaseDuration > 0
+    readonly property bool animationsEnabled: !motionOff
 
-    function springPreset(name, baseDuration) {
+    // The shared widgets call it with the name only
+    function springPreset(name, baseDuration = currentAnimationBaseDuration) {
         const spec = springSpecs[name] ?? springSpecs["default"];
         const f = Math.max(0.05, baseDuration / 500);
         const bounce = springDampingScales[Math.round(StyleSource.springBounce)] ?? 1;

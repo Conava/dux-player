@@ -96,8 +96,12 @@ func startMpris(d *daemon) error {
 		srv, err := mpris.Start(d.Ctx, conn, mpris.Config{
 			Player: d.Player,
 			Cover:  func(ctx context.Context, t source.Track) (string, error) { return cover(ctx, d, t) },
-			Raise:  func() { raiseWindow(d, "mpris raise") },
-			Quit:   d.Quit,
+			SetRate: func(ctx context.Context, rate float64) error {
+				_, err := ipc.SetSettings(ctx, d.Deps, map[string]any{"speed": rate})
+				return err
+			},
+			Raise: func() { raiseWindow(d, "mpris raise") },
+			Quit:  d.Quit,
 		})
 		if err != nil {
 			log.Warnf("mpris: %v", err)
@@ -108,7 +112,7 @@ func startMpris(d *daemon) error {
 			case player.Status:
 				srv.Update(v)
 			case player.Position:
-				srv.UpdatePosition(v.Position)
+				srv.UpdatePosition(v.Position, v.Speed)
 			}
 		}, player.TopicStatus, player.TopicPosition)
 		if st, err := d.Player.Status(d.Ctx); err == nil {

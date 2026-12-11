@@ -240,12 +240,14 @@ Singleton {
         }, I18n.tr("Couldn't change repeat", "toast when the repeat command fails"), null, () => root._refreshStatus());
     }
 
-    // endless continue for the queue playing now, whatever Settings say for new queues
-    function continueQueue() {
-        continuing = true;
+    // endless continue for the queue playing now, in the mode Settings chose for new queues (similar when that is off)
+    function setContinuing(on) {
+        const before = continuing;
+        const chosen = SettingsService.settings.autoContinue;
+        continuing = on;
         DaemonBridge.request("queue.continue", {
-            "mode": "similar"
-        }, I18n.tr("Couldn't continue with similar tracks", "toast when the daemon refuses to keep filling the queue"), null, () => root.continuing = false);
+            "mode": on ? (chosen === "random" ? "random" : "similar") : "off"
+        }, on ? I18n.tr("Couldn't continue the queue", "toast when the daemon refuses to keep filling the queue") : I18n.tr("Couldn't turn off Continue playing", "toast when the daemon refuses to stop filling the queue"), null, () => root.continuing = before);
     }
 
     function cycleRepeat() {
@@ -473,6 +475,63 @@ Singleton {
         _editQueue(keep, keep.length > 0 ? 0 : -1, "queue.clear", {
             "keepCurrent": true
         }, I18n.tr("Couldn't clear the queue", "toast when clearing the play queue fails"));
+    }
+
+    // What Clear removes: the entries around the one that keeps playing, to put back with queueRestore().
+    function queueSnapshot() {
+        const ref = t => ({
+                    "library": t.library,
+                    "id": t.id
+                });
+        const cur = queue[queueIndex] ?? null;
+        return {
+            "qid": cur ? cur.qid : null,
+            "before": queue.filter((t, i) => i < queueIndex).map(ref),
+            "after": queue.filter((t, i) => i > queueIndex).map(ref)
+        };
+    }
+
+    // Puts a snapshot's entries back around the entry that kept playing; appended in order when it is gone.
+    // The second add places "after" by where the first reply puts the kept entry, so a ref that no longer
+    // resolves doesn't shift it.
+    function queueRestore(snap) {
+        const failText = I18n.tr("Couldn't add to the queue", "toast when adding tracks to the play queue fails");
+        const add = (refs, at) => {
+            if (refs.length === 0)
+                return;
+            const params = {
+                "tracks": refs
+            };
+            if (at >= 0)
+                params.at = at;
+            DaemonBridge.request("queue.add", params, failText);
+        };
+        // right after the kept entry in the given queue items, or in the queue as shown
+        const afterKept = items => {
+            const i = items ? items.findIndex(t => t.uid === snap.qid) : root.queue.findIndex(t => t.qid === snap.qid);
+            return i < 0 ? -1 : i + 1;
+        };
+        const kept = afterKept(null);
+        if (snap.qid === null || kept < 0) {
+            add(snap.before.concat(snap.after), -1);
+            return;
+        }
+        if (snap.before.length === 0) {
+            add(snap.after, kept);
+            return;
+        }
+        // "after" goes in also when none of "before" resolves any more (a library removed meanwhile)
+        DaemonBridge.call("queue.add", {
+            "tracks": snap.before,
+            "at": 0
+        }, r => {
+            if (r.error) {
+                DaemonBridge.notice(failText);
+                if (snap.after.length === 0)
+                    return;
+            }
+            add(snap.after, afterKept(r.error ? null : (r.items ?? [])));
+        });
     }
 
     // Shows the edited queue at once; the daemon's queue events wait until it answered, then replace it.
@@ -998,6 +1057,8 @@ Singleton {
     readonly property var cachedKeys: CatalogService.cachedKeys
     readonly property string searchQuery: CatalogService.searchQuery
     readonly property var searchResults: CatalogService.searchResults
+    readonly property bool searchResultsCurrent: CatalogService.searchResultsCurrent
+    readonly property bool searchDone: CatalogService.searchDone
     readonly property var playlists: PlaylistService.playlists
     readonly property var history: StatsService.history
     readonly property bool historyEnd: StatsService.historyEnd
@@ -1131,17 +1192,11 @@ Singleton {
     function search(text) {
         CatalogService.search(text);
     }
-    function addLocalLibrary(name, folders) {
-        CatalogService.addLocalLibrary(name, folders);
-    }
     function testServer(kind, url, user, password, ticket) {
         CatalogService.testServer(kind, url, user, password, ticket);
     }
     function probeServer(kind, url, done) {
         CatalogService.probeServer(kind, url, done);
-    }
-    function addServerLibrary(kind, name, url, user, password) {
-        CatalogService.addServerLibrary(kind, name, url, user, password);
     }
     function updateLibrary(id, patch) {
         CatalogService.updateLibrary(id, patch);

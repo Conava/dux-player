@@ -20,6 +20,8 @@ FocusScope {
     property bool animateFollow: false
     property var heightCache: ({})
     property int centreItem: -1
+    // loaded at the start of the top row, beside the source button
+    property Component leading: null
     property real centreTime: -Infinity
     // a text measures 0 until its component is complete, so rows created with the view would stay 0 wide
     property bool canMeasure: false
@@ -34,6 +36,7 @@ FocusScope {
     readonly property bool unsynced: ready && !controller.synced
     readonly property bool showFollow: ready && controller.synced && !following
     readonly property bool animationsEnabled: Theme.animationsEnabled
+    readonly property bool blurLines: UiConfig.lyricsBlurLines && controller.synced && following
     readonly property bool playing: controller.playing
     readonly property real sampleTime: controller.sampleTime
     readonly property string trackKey: controller.trackKey
@@ -207,7 +210,7 @@ FocusScope {
     // a spring keeps its speed when the active line changes on the way, so the scroll bends towards the new line
     DC.SpringMotion {
         id: scrollSpring
-        enabled: !Theme.springMotionDisabled
+        enabled: root.animationsEnabled
         stiffness: PlayerMetrics.lyricsScrollStiffness
         damping: PlayerMetrics.lyricsScrollDamping
         positionEpsilon: PlayerMetrics.lyricsScrollSettleDistance
@@ -275,9 +278,26 @@ FocusScope {
         }
     }
 
+    // the row of the leading item and the source button; the transcript starts below it only with a leading item
+    Item {
+        id: topRow
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: root.leading ? Math.max(leadingLoader.height, sourceButton.height) + Theme.spacingS * 2 : 0
+    }
+
+    Loader {
+        id: leadingLoader
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.spacingL
+        anchors.verticalCenter: sourceButton.verticalCenter
+        sourceComponent: root.leading
+    }
+
     StyledText {
         id: heading
-        anchors.top: parent.top
+        anchors.top: topRow.bottom
         anchors.topMargin: Theme.spacingM
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - Theme.spacingM * 2
@@ -295,7 +315,7 @@ FocusScope {
         showScrollBar: false
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: heading.visible ? heading.bottom : parent.top
+        anchors.top: heading.visible ? heading.bottom : topRow.bottom
         anchors.bottom: parent.bottom
         anchors.margins: Theme.spacingL
         clip: true
@@ -361,6 +381,7 @@ FocusScope {
                 return line.index < root.centreItem ? Infinity : -1;
             }
             promoted: root.controller.synced && index === root.centreItem
+            blurLevel: root.blurLines ? Math.min(2, Math.max(0, Math.abs(index - root.centreItem) - 1)) : 0
             synced: root.controller.synced
             following: root.following
             playing: root.playing
@@ -397,13 +418,16 @@ FocusScope {
                 sourceMenu.open(sourceButton);
                 return;
             }
-            const track = sourceMenu.track;
+            // ids throw once this is destroyed; a captured object reads undefined, so the checks below drop the reply
+            const menu = sourceMenu;
+            const anchor = sourceButton;
+            const track = menu.track;
             const show = list => {
-                if (sourceMenu.track !== track)
+                if (menu.track !== track)
                     return;
-                sourceMenu.choices = list;
-                sourceMenu.choicesFor = track;
-                sourceMenu.open(sourceButton);
+                menu.choices = list;
+                menu.choicesFor = track;
+                menu.open(anchor);
             };
             PlayerService.lyricsChoices(show, () => show([]));
         }
@@ -422,12 +446,13 @@ FocusScope {
             if (fetchKey === "")
                 return;
             const key = fetchKey;
+            const menu = sourceMenu;
             PlayerService.lyricsChoices(list => {
                 // an open menu keeps its entries; a reply then only changes their checks and info
-                if (key !== fetchKey || (opened && list.map(c => c.source).join() !== choices.map(c => c.source).join()))
+                if (key !== menu.fetchKey || (menu.opened && list.map(c => c.source).join() !== menu.choices.map(c => c.source).join()))
                     return;
-                choices = list;
-                choicesFor = track;
+                menu.choices = list;
+                menu.choicesFor = menu.track;
             }, null, true);
         }
         readonly property bool auto: !PlayerService.lyricsChosen
@@ -485,12 +510,13 @@ FocusScope {
         function send() {
             if (isNaN(requested))
                 return;
-            const track = sourceMenu.track;
+            const menu = sourceMenu;
+            const track = menu.track;
             const sent = requested;
             // a newer value is still on its way; it clears itself when answered
             PlayerService.setLyricsOffset(sent, () => {
-                if (sourceMenu.track === track && sourceMenu.requested === sent)
-                    sourceMenu.requested = NaN;
+                if (menu.track === track && menu.requested === sent)
+                    menu.requested = NaN;
             });
         }
 
