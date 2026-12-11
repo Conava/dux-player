@@ -91,7 +91,7 @@ if [ -n "${HEADLESS_PROFILE:-}" ]; then
     }
 fi
 dp() { ${HEADLESS_PROFILE:+prof dp} dplayer-dev "$@"; }
-# The UI runtime through the dev build, like the window launcher starts it; a function, so the real qs stays on PATH for the fallback. Warn level keeps the runtime's "Loaded" line out of every call's stderr.
+# The UI runtime through the dev build, like the window launcher starts it. Warn level keeps the runtime's "Loaded" line out of every call's stderr.
 qs() { ${HEADLESS_PROFILE:+prof ipc} env DPLAYER_LOG_LEVEL=warn dplayer-dev qs "$@"; }
 
 wait_for_daemon() {

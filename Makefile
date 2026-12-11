@@ -54,9 +54,8 @@ headless-affected: deps dev
 	@scripts/headless/sweep.sh affected $(BASE)
 
 # What run needs; install only warns about the runtime part, since a staged or packaged install runs elsewhere.
-# The UI runs on dux-qt-base or, failing that, Quickshell.
-HAS_RUNTIME = { ldconfig -p 2>/dev/null | grep -q libdux-qt-base.so.0 || command -v qs >/dev/null; }
-RUNTIME_MISSING = neither dux-qt-base (libdux-qt-base.so.0) nor Quickshell (qs) found; see Requirements in the README
+HAS_RUNTIME = { ldconfig -p 2>/dev/null | grep -q libdux-qt-base.so.0; }
+RUNTIME_MISSING = dux-qt-base (libdux-qt-base.so.0) not found; see Requirements in the README
 deps:
 	@command -v go >/dev/null || { echo "go not found; see Requirements in the README"; exit 1; }
 	@$(HAS_RUNTIME) || { echo "$(RUNTIME_MISSING)"; exit 1; }
@@ -122,7 +121,7 @@ install:
 	install -Dm644 $(ASSETS_DIR)/$(APP_ID).metainfo.xml $(DESTDIR)$(DATA_DIR)/metainfo/$(APP_ID).metainfo.xml
 	install -Dm644 LICENSE $(DESTDIR)$(LICENSE_DIR)/LICENSE
 	scripts/third-party-licenses.sh > $(DESTDIR)$(LICENSE_DIR)/THIRD_PARTY_LICENSES
-	@test -n "$(DESTDIR)" || $(HAS_RUNTIME) || echo "warning: $(RUNTIME_MISSING); dplayer needs one to run"
+	@test -n "$(DESTDIR)" || $(HAS_RUNTIME) || echo "warning: $(RUNTIME_MISSING); dplayer needs it to run"
 	@test -n "$(DESTDIR)" || { gtk-update-icon-cache -q $(DATA_DIR)/icons/hicolor; update-desktop-database -q $(DATA_DIR)/applications; } 2>/dev/null || true
 
 uninstall:
@@ -173,7 +172,7 @@ help:
 	@echo "  headless-all   - Run every headless scenario, JOBS= at a time (default 4)"
 	@echo "  headless-affected - Run the headless scenarios that cover the changed files; BASE= picks the base"
 	@echo "  quit           - Stop the running player (daemon, window, mpv)"
-	@echo "  deps           - Check that go and dux-qt-base or qs are installed (run does this first)"
+	@echo "  deps           - Check that go and dux-qt-base are installed (run does this first)"
 	@echo "  dev            - Fast build without the embedded UI ($(BUILD_DIR)/$(DEV_BINARY))"
 	@echo "  build          - Release build with the UI embedded; VERSION= overrides git describe"
 	@echo "  clean"

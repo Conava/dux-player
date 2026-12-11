@@ -87,15 +87,12 @@ scanned() { rpc browse.albums "{\"library\":\"$test_library\"}" 1000000 | python
 wait_for "the Test library scan" 30 scanned
 wait_for "the window's headless IPC target" 30 ask route
 ask quietMs main >/dev/null
-# The UI's own log says which runtime it loaded; the library being installed but unused is a failure unless qs was forced.
+# The UI's own log says which runtime it loaded.
 if grep -q "Loaded runtime library" "$XDG_STATE_HOME/dplayer/ui.log" 2>/dev/null; then
     echo "runtime: dux-qt-base"
 else
-    echo "runtime: qs"
-    if [ -z "${DPLAYER_QS_CHILD:-}" ] && ldconfig -p | grep -q libdux-qt-base.so.0; then
-        echo "dux-qt-base is installed but the UI did not load it: $(head -3 "$XDG_STATE_HOME/dplayer/ui.log")"
-        exit 1
-    fi
+    echo "the UI did not load dux-qt-base: $(head -3 "$XDG_STATE_HOME/dplayer/ui.log")"
+    exit 1
 fi
 if [ -n "${SERVER:-}" ]; then
     for _ in $(seq 1 40); do
