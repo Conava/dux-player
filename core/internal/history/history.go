@@ -578,11 +578,7 @@ func (s *Store) Stats(ctx context.Context, days int) (Stats, error) {
 			acc.n++
 			acc.ref, acc.lib, acc.last = a, t.Library, at
 		}
-		// A local file's genres are joined with "; ".
-		for _, g := range strings.Split(t.Genre, ";") {
-			if g = strings.TrimSpace(g); g == "" {
-				continue
-			}
+		for _, g := range source.Genres(t.Genre) {
 			k := source.Fold(g)
 			acc := genres[k]
 			if acc == nil {
@@ -604,7 +600,7 @@ func (s *Store) Stats(ctx context.Context, days int) (Stats, error) {
 		top = append(top, a)
 	}
 	slices.SortFunc(top, func(a, b *artistAcc) int {
-		return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(b.last, a.last), cmp.Compare(a.ref.Name, b.ref.Name))
+		return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(b.last, a.last), cmp.Compare(a.ref.Name, b.ref.Name), cmp.Compare(a.lib, b.lib), cmp.Compare(a.ref.ID, b.ref.ID))
 	})
 	for _, a := range top[:min(len(top), statsTopArtists)] {
 		st.TopArtists = append(st.TopArtists, Count{Artist: &Artist{Library: a.lib, ID: a.ref.ID, Name: a.ref.Name}, Count: a.n, LastPlayed: a.last})

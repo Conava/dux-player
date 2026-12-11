@@ -224,7 +224,7 @@ console.log("catalog.test.js: ok");
     const genres = C.genreList(albums, [], () => true);
     assert.deepStrictEqual(genres.map(g => [g.id, g.name, g.albumCount, g.trackCount]).sort(), [["pop", "Pop", 1, 2], ["rock", "Rock", 3, 6]]);
     assert.deepStrictEqual(albums[2].genres, [{ "id": "rock", "name": "Rock" }, { "id": "pop", "name": "Pop" }]);
-    assert.strictEqual(albums[2].genreId, "rock");
+    assert.strictEqual(albums[2].genres[0].id, "rock");
     assert.deepStrictEqual(C.genreKeys(" Rock ;; róck; Pop ;"), ["rock", "pop"]);
     // a track off its album's genres counts for its own; one inside them doesn't count twice
     const tracks = [["t1", "a3", "Pop"], ["t2", "a1", "Jazz"]].map(([id, albumId, genre]) => C.track({ "library": "l", "id": id, "albumId": albumId, "genre": genre }));

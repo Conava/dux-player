@@ -24,8 +24,8 @@ Singleton {
     // A grey, black or white cover gives a near-grey scheme: under this seed chroma every role's chroma shrinks
     // with the seed's, which puts the primary at twice the seed's chroma like the page tint.
     readonly property real fullChromaAt: 24
-    // the first cover's colours land at once
-    property bool instant: false
+    // The first cover's colours land at once, however late its seed arrives.
+    property bool instant: true
 
     component Fade: Behavior {
         enabled: Theme.animationsEnabled && !root.instant
@@ -36,11 +36,21 @@ Singleton {
         }
     }
 
+    // A cover whose colour hasn't arrived yet; only then does instant outlive the switch.
+    function seedPending() {
+        return seed === "" && (SettingsData.artColorMode === "nowPlaying" || SettingsData.artColorMode === "app") && PlayerService.coverUrl(track) !== "";
+    }
+
     function follow() {
         handoffWait.stop();
         instant = seed === "";
         track = PlayerService.current;
-        instant = false;
+        instant = seedPending();
+    }
+
+    onSeedChanged: {
+        if (instant && seed !== "")
+            Qt.callLater(() => instant = false);
     }
 
     function schemeOf(isLight) {
@@ -56,7 +66,10 @@ Singleton {
         return out;
     }
 
-    Component.onCompleted: track = PlayerService.current
+    Component.onCompleted: {
+        track = PlayerService.current;
+        instant = seedPending();
+    }
 
     Connections {
         target: PlayerService

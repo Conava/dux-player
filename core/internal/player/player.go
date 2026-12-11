@@ -344,8 +344,9 @@ type Player struct {
 	queueGen uint64
 	// refeed is a restored feed queue whose feed Config.Refeed rebuilds.
 	refeed bool
-	// contMode is continuing turned on for this queue; contTried is the
-	// last item a continue already found nothing after.
+	// contMode is how this queue continues, overriding autoContinue;
+	// ContinueOff stops it. contTried is the last item a continue already
+	// found nothing after.
 	contMode  string
 	contTried uint64
 	// session is every track that has been in the queue since the last new

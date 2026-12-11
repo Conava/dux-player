@@ -24,7 +24,7 @@ scroll||^quickshell/Modules/([A-Za-z]*Page|PageScroll|TrackList)\.qml$|^quickshe
 navigation||^quickshell/Modules/(Router|MainWindow)\.qml$
 switch||^quickshell/Modules/(Router|MainWindow|BrowsePage|HomePage|PageScroll|MediaTile|MediaArt|AlbumArt|MediaRow|TrackRow|TrackList|ScopedSearch)\.qml$|^quickshell/Services/Catalog(Service\.qml|\.js)$|^quickshell/Widgets/D(IconButton|ActionButton|PressFeedback|ExpandedRail)\.qml$
 player||^quickshell/Modules/(NowPlayingBar|FloatingPlayer|NowPlayingElement|QueueList|NowPlayingView|FullViewBackground|PaneTabs|LyricsLine|LyricsView|MainWindow)\.qml$|^quickshell/Common/Layouts\.js$|^quickshell/Services/PlayerService\.qml$|^core/internal/player/player\.go$
-pages|SERVER=1|^quickshell/Modules/(MediaTile|Shelf|ShelfHeader|SpeedDialShelf|GenreChipsShelf|PageTint|AlbumPage|ArtistPage|PlaylistPage|DetailHero|BrowsePage|MainWindow|HomePage|TrackList|TrackRow|RowEnd)\.qml$|^quickshell/Widgets/DLetterIndex\.qml$|^quickshell/Common/Letters\.js$
+pages|SERVER=1|^quickshell/Modules/(MediaTile|Shelf|ShelfHeader|SpeedDialShelf|GenreChipsShelf|PageTint|AlbumPage|ArtistPage|PlaylistPage|DetailHero|BrowsePage|MainWindow|HomePage|TrackList|TrackRow|RowEnd)\.qml$|^quickshell/Widgets/D(LetterIndex|ExpandedRail)\.qml$|^quickshell/Common/Letters\.js$
 keys||^quickshell/Modules/(MainWindow|EscapeLayer|[A-Za-z]*Dialog|[A-Za-z]*Sheet|SearchBox|ScopedSearch|SearchPage)\.qml$|^quickshell/Common/EscapeStack\.js$|^quickshell/Widgets/
 downloads|SERVER=1|^quickshell/Modules/Settings/(DownloadsSettings|DownloadedTracks|OfflineRuleDialog|OfflineItemPicker)\.qml$|^core/internal/cache/
 download|SERVER=1|^quickshell/Modules/(DownloadButton|PlayButtons|AlbumPage|ArtistPage|PlaylistPage)\.qml$

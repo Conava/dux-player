@@ -289,6 +289,17 @@ func TestStats(t *testing.T) {
 		assert.Zero(t, st.OtherGenres)
 	})
 
+	t.Run("a genre repeated in one file counts the play once", func(t *testing.T) {
+		s, now := newStore(t)
+		for i, g := range []string{"Rock;Rock", "Rock; rock; Pop"} {
+			require.NoError(t, s.Add(ctx, source.Track{Library: "l", ID: fmt.Sprint(i), Genre: g}, now.Add(-time.Minute)))
+		}
+		st, err := s.Stats(ctx, 1)
+		require.NoError(t, err)
+		assert.Equal(t, []GenreCount{{"Rock", 2}, {"Pop", 1}}, st.Genres)
+		assert.Zero(t, st.OtherGenres)
+	})
+
 	t.Run("empty history gives zero days and empty lists", func(t *testing.T) {
 		s, _ := newStore(t)
 		st, err := s.Stats(ctx, 14)

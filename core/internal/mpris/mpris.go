@@ -10,8 +10,6 @@ import (
 	"math"
 	"net/url"
 	"reflect"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -334,7 +332,7 @@ func metadata(id dbus.ObjectPath, t *source.Track, length float64, art string) m
 	add("xesam:artist", []string{t.Artist}, t.Artist != "")
 	add("xesam:album", t.Album, t.Album != "")
 	add("xesam:albumArtist", []string{t.AlbumArtist}, t.AlbumArtist != "")
-	gs := genres(t.Genre)
+	gs := source.Genres(t.Genre)
 	add("xesam:genre", gs, len(gs) > 0)
 	add("xesam:trackNumber", int32(t.TrackNo), t.TrackNo > 0)
 	add("xesam:discNumber", int32(t.DiscNo), t.DiscNo > 0)
@@ -342,19 +340,6 @@ func metadata(id dbus.ObjectPath, t *source.Track, length float64, art string) m
 	add("mpris:length", int64(length*1e6), length > 0)
 	add("mpris:artUrl", art, art != "")
 	return md
-}
-
-// genres splits a genre field the way source.GenreKeys does, keeping the
-// first spelling of each genre.
-func genres(field string) []string {
-	var out, keys []string
-	for _, g := range strings.Split(field, ";") {
-		if k := source.Fold(g); k != "" && !slices.Contains(keys, k) {
-			keys = append(keys, k)
-			out = append(out, strings.TrimSpace(g))
-		}
-	}
-	return out
 }
 
 func (s *Server) setLoop(c *prop.Change) *dbus.Error {

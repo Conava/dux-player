@@ -139,14 +139,8 @@ func folderAlbum(dir string) string {
 // no artist, or that is tagged as a compilation.
 const variousArtists = "Various Artists"
 
-// groupFolder makes the albums of a folder's tracks that have no album
-// artist tag: tracks with the same album title are one album. Its artist is
-// the tracks' artist when they all have the same one, else an artist
-// credited on every track, else the name every track's artist starts with
-// before a guest ("feat.", "&", ...), else Various Artists, which a
-// compilation tag always gives. Files without an album tag
-// are one album named after the folder. Tracks with an album artist tag
-// keep the album their tags give.
+// groupFolder makes the albums of a folder's tracks without an album artist
+// tag: one per album title, or one named after the folder for untagged files.
 func groupFolder(dir string, tracks []library.FolderTrack) []library.AlbumGroup {
 	byTitle := map[string]int{}
 	var groups []library.AlbumGroup

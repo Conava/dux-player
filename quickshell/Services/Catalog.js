@@ -58,7 +58,8 @@ function sortBy(list, valueOf, labelOf, descending) {
     return rows.map(r => r.i);
 }
 
-// What the daemon's search and genres compare: NFKD with the combining marks dropped, lower case, trimmed.
+// What the daemon's search and genres compare: NFKD with the Latin accents dropped, lower case, trimmed.
+// Qt's JS engine misses matches of /\p{Mn}/gu, so only U+0300-U+036F go.
 // Lower-casing, not case folding: "ß" stays.
 function fold(text) {
     const s = String(text ?? "").trim();
@@ -257,7 +258,6 @@ function track(t) {
         "year": t.year ?? 0,
         "genre": t.genre ?? "",
         "genres": genresOf(t.genre),
-        "genreId": genreIdOf(t.genre),
         "coverId": t.coverId ?? "",
         "favorite": t.favorite === true,
         "rating": t.rating ?? 0,
@@ -286,7 +286,6 @@ function album(a) {
         "year": a.year ?? 0,
         "genre": a.genre ?? "",
         "genres": genresOf(a.genre),
-        "genreId": genreIdOf(a.genre),
         "trackCount": a.trackCount ?? 0,
         "duration": a.duration ?? 0,
         "coverId": a.coverId ?? "",
@@ -330,11 +329,6 @@ function genresOf(text) {
         _genreCacheSize++;
     }
     return out;
-}
-
-function genreIdOf(text) {
-    const list = genresOf(text);
-    return list.length > 0 ? list[0].id : "";
 }
 
 // whether an item is in the genre with this key; items from elsewhere may carry only the field

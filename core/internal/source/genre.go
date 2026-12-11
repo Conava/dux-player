@@ -32,6 +32,19 @@ func GenreKeys(genre string) []string {
 	return out
 }
 
+// Genres splits a genre field like GenreKeys, keeping the first spelling of
+// each genre.
+func Genres(field string) []string {
+	var out, keys []string
+	for _, g := range strings.Split(field, ";") {
+		if k := Fold(g); k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+			out = append(out, strings.TrimSpace(g))
+		}
+	}
+	return out
+}
+
 // HasGenre says whether one of a genre field's genres is genre, folded.
 func HasGenre(field, genre string) bool {
 	k := Fold(genre)
