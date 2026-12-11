@@ -341,6 +341,7 @@ Singleton {
     readonly property real fixedRadius: StyleSource.fixedRadius
     readonly property bool pillControls: !StyleSource.classicShape
     readonly property bool shapeMorph: !StyleSource.classicShape
+    readonly property bool classicStyle: StyleSource.classicShape
     // A pressed button never moves or resizes its neighbours
     readonly property bool buttonPressExpand: false
     readonly property real cornerRadius: cornerRadiusM
@@ -451,6 +452,8 @@ Singleton {
     readonly property real popupEnterScale: 1
     readonly property real pendingOpacity: 0.6
     readonly property real spinnerStrokeWidth: 2
+    readonly property real linearProgressThickness: 4
+    readonly property real linearProgressGapSize: 4
     readonly property real tabMinWidth: 64
     readonly property real tabIndicatorHeight: 3
     readonly property real tabIndicatorMinWidth: 24

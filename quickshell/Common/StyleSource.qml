@@ -95,6 +95,7 @@ Singleton {
     readonly property bool scrollbarsEnabled: following ? shell.value("scrollbarsEnabled", true) : true
     readonly property bool scrollShadowsEnabled: following ? shell.value("scrollShadowsEnabled", true) : true
     readonly property bool switchStateIcons: following ? shell.value("switchStateIcons", false) : false
+    readonly property real sectionDividerOpacity: following ? shell.value("sectionDividerOpacity", 0.1) : 0.1
     readonly property int fileNameSize: following ? shell.value("fileNameSize", 0) : 0
     readonly property bool showExtensions: true
     readonly property int textRenderType: fromShell.font ? shell.value("textRenderType", 0) : 0
