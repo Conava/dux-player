@@ -78,7 +78,6 @@ if [ -n "${HEADLESS_PROFILE:-}" ]; then
     hyprctl() { prof hyprctl command hyprctl "$@"; }
     magick() { prof image command magick "$@"; }
     python3() { prof python command python3 "$@"; }
-    wtype() { prof keys command wtype "$@"; }
     profile_report() { # microseconds the scenario took
         [ -s "$W/out/profile.log" ] || return 0
         awk -v wall="$1" '
@@ -91,6 +90,47 @@ if [ -n "${HEADLESS_PROFILE:-}" ]; then
     }
 fi
 dp() { ${HEADLESS_PROFILE:+prof dp} dplayer-dev "$@"; }
+# wtype brings a keyboard with its own keymap, and the compositor hands the window its previous keymap back when wtype
+# exits. Qt matches shortcuts by scancode against the keymap it holds when it gets to the key, so a key still queued
+# behind a busy frame becomes another one (Alt+Left read as Alt+Esc). So each wtype's keyboard stays until the next
+# wtype or the end of the run, and a call returns once wtype sleeps after its last key.
+wtype() { ${HEADLESS_PROFILE:+prof keys} keys_type "$@"; }
+keys_type() {
+    local pid state wchan switches last= since=0 now
+    keys_drop
+    command wtype "$@" -s 600000 >/dev/null 2>>"$W/out/wtype.log" &
+    pid=$!
+    disown "$pid"
+    echo "$pid" >"$W/keys.pid"
+    # wtype also sleeps briefly between the characters of a text: done is asleep with no wakeup for 150 ms
+    for _ in $(seq 1 1500); do
+        read -r _ _ state _ 2>/dev/null <"/proc/$pid/stat" || state=Z
+        [ "$state" = Z ] && { tail -3 "$W/out/wtype.log" >&2; return 1; }
+        wchan=$(cat "/proc/$pid/wchan" 2>/dev/null)
+        switches=$(grep -s '^voluntary_ctxt_switches' "/proc/$pid/status")
+        now=$((${EPOCHREALTIME/./} / 1000))
+        if [ "$state" = S ] && [ "$wchan" = hrtimer_nanosleep ] && [ "$switches" = "$last" ]; then
+            [ $((now - since)) -ge 150 ] && return 0
+        else
+            last=$switches
+            since=$now
+        fi
+        command sleep 0.01
+    done
+    echo "wtype $* did not finish its keys" >&2
+    return 1
+}
+# ends the last wtype's keyboard
+keys_drop() {
+    local pid
+    pid=$(cat "$W/keys.pid" 2>/dev/null) || return 0
+    rm -f "$W/keys.pid"
+    kill "$pid" 2>/dev/null
+    for _ in $(seq 1 200); do
+        [ -e "/proc/$pid" ] || return 0
+        command sleep 0.01
+    done
+}
 # The UI runtime through the dev build, like the window launcher starts it. Warn level keeps the runtime's "Loaded" line out of every call's stderr.
 qs() { ${HEADLESS_PROFILE:+prof ipc} env DPLAYER_LOG_LEVEL=warn dplayer-dev qs "$@"; }
 

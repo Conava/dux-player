@@ -211,6 +211,23 @@ expect_route "forward to the route around a deleted playlist" "tracks/"
 alt Right
 expect_route "forward past the route around a deleted playlist" "albums/"
 
+# Alt+Left a few ms after a layout write, while the playlist page still rebuilds for it
+pinned=$(playlist Pinned)
+shown=$(playlist Shown)
+sleep 1
+for d in 22 24 26 28 30 32 34 36; do
+    go albums
+    ui open playlist "$shown"
+    settle 0.6 120
+    ui togglePin "$pinned" &
+    writer=$!
+    wtype -s "$d" -M alt -k Left -m alt
+    wait "$writer"
+    expect_route "alt+left $d ms after a layout write" "albums/"
+done
+ui deletePlaylist "$pinned"
+ui deletePlaylist "$shown"
+
 go albums
 element sleep bar
 settle 1

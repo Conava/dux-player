@@ -22,6 +22,7 @@ cleanup() {
     sock=$(ls "$XDG_RUNTIME_DIR"/dplayer-*.sock 2>/dev/null | head -1)
     sock=${sock##*dplayer-}
     daemon=${sock%.sock}
+    declare -F keys_drop >/dev/null && keys_drop
     dplayer-dev quit >/dev/null 2>&1
     case "$daemon" in '' | *[!0-9]*) daemon= ;; esac
     stop ${SHOW:-} $daemon ${H:-} ${K:-} ${AUDIO_PIDS:-} ${SERVER_PIDS:-}

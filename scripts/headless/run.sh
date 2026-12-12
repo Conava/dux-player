@@ -427,6 +427,13 @@ cat >>"$W/tree/shell.qml" <<'Q'
         function focusRole(): int {
             return Router.pageScroll?.view.Window.activeFocusItem?.Accessible.role ?? 0;
         }
+        // pins a playlist to the navigation, or unpins it, without navigating: a layout write
+        function togglePin(id: string): void {
+            if (UiConfig.isPinned("playlist", id))
+                UiConfig.removeEntry("playlist", id);
+            else
+                UiConfig.pin("playlist", id, "Pinned");
+        }
         function deletePlaylist(id: string): void {
             Router.deletePlaylist(id);
         }
